@@ -64,6 +64,33 @@ Fastfetch revision 7: `eza --so` and TAB gave `--sort` and then its 21
 values, `fastfetch --logo-t` gave `--logo-type` and its 16 values. The
 description lines are comments there. Both files are under 16384 bytes.
 
+## Installation and upgrade through apkg
+
+After the catalogue update, with apkg 0.8.6 and a package root in `RAM:`:
+
+- Mainline x86_64, nightly 2026-11-24: limpet 0.15.0 and eza 0.23.5
+  revision 3 were installed from the catalogue as it was before this
+  release, with `prompt=colour` in `ENVARC:Limpet/Shell.conf` and a
+  definition of the user's in `ENVARC:Limpet/Completions`. After
+  `apkg update`, `apkg upgrade limpet` installed 0.16.0 and
+  `apkg upgrade eza` revision 4; `apkg verify` passed for both; the
+  settings file and the definition were kept and the coloured prompt came
+  up in the installed Limpet. There, `apkg --root RAM:PT run eza --` and
+  TAB listed eza's options with the descriptions of the installed
+  revision 4. Both packages were removed again.
+- AROS One 1.3: limpet 0.16.0, eza revision 4 and fastfetch revision 7
+  installed from the public catalogue and verified (45, 1001 and 72 files
+  as installed). In the installed Limpet,
+  `apkg --root RAM:PT run fastfetch --logo` and TAB listed the options
+  with their descriptions.
+- Raspberry Pi, nightly 2026-11-24 (QEMU raspi3b): limpet 0.16.0, eza
+  revision 4 and fastfetch revision 7 installed from the public catalogue
+  over the network; `apkg verify limpet` passed. In the installed Limpet,
+  `apkg --root RAM:PT run eza --` and TAB listed eza's options with their
+  descriptions. The steps were typed one by one: a first boot that ran
+  them from a script stopped taking input before anything was installed,
+  which this emulated machine has done before with other programs.
+
 ## Not checked
 
 - The list on a window with a background picture or with transparency.
