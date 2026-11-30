@@ -3,6 +3,32 @@
 Changes of the terminal. The SDK has its own list in
 [sdk/CHANGES.md](../sdk/CHANGES.md).
 
+## 0.16.0 (2026-11-30)
+
+New:
+
+- **A list of matches.** When TAB has more than one match, a list opens
+  under the command line (over it when there is no room below): eight
+  matches at a time, the current one marked. It is drawn over the
+  terminal's text and goes away with the next key that is not TAB.
+- **Descriptions.** A definition can say what an option or a subcommand
+  does: a line `#: text` under an `option` line, `#: word text` under a
+  `first` line. The list shows the descriptions; the title bar shows the
+  one of the current match. Limpet's own definition of `apkg` describes
+  its commands and options. Limpet 0.14.0 and 0.15.0 read the new lines as
+  comments.
+- **Subcommands of subcommands.** `in remote` with a `first add remove`
+  line names the subcommands of `remote`; `in remote/add` holds the
+  options of `remote add`.
+- **LimpetLearn** also learns the description of each option and the
+  subcommands listed in the help text. `SUBCOMMANDS` runs
+  `<command> <subcommand> --help` for each of them and learns their
+  options.
+- `tools/completions/from-fish.py` writes the descriptions of a fish file.
+- Definitions may be up to 65536 bytes (before: 16384).
+
+See [prompt-and-completion.md](prompt-and-completion.md).
+
 ## 0.15.0 (2026-11-28)
 
 New:

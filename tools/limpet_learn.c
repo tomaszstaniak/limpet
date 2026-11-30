@@ -25,8 +25,8 @@
 #endif
 static const char version[] __attribute__((used)) = "$VER: LimpetLearn " LIMPET_VERSION " (" LIMPET_DATE ")";
 
-#define TEMPLATE "COMMAND/A,TEMPLATE/S,HELP/S,TO/K,REPLACE/S,SHOW/S"
-enum { A_COMMAND, A_TEMPLATE, A_HELP, A_TO, A_REPLACE, A_SHOW, A_COUNT };
+#define TEMPLATE "COMMAND/A,TEMPLATE/S,HELP/S,TO/K,REPLACE/S,SHOW/S,SUBCOMMANDS/S"
+enum { A_COMMAND, A_TEMPLATE, A_HELP, A_TO, A_REPLACE, A_SHOW, A_SUBCOMMANDS, A_COUNT };
 #define OUTPUT_MAX 65536
 
 /* The program file the Shell would load: the path as typed, or the name
@@ -104,6 +104,7 @@ int main(void)
     LONG got = 0, result = 0;
     int asked = 0;
     size_t learned = 0, i, options = 0;
+    unsigned parts = 0;
     int help, rc = RETURN_FAIL;
     XArgSpec spec;
 
@@ -179,6 +180,47 @@ int main(void)
     }
     options = spec.options;
 
+    /* The options of each subcommand, from "command subcommand --help":
+     * one more run for each, only when asked for. */
+    if (help && args[A_SUBCOMMANDS] && spec.first_count) {
+        static char subs[XARGS_WORDS][XARGS_NAME];
+        unsigned count = spec.first_count, k, same = 0;
+        size_t top = learned;
+        char *part = AllocVec(XARGS_DEFINITION_MAX, MEMF_ANY);
+        for (k = 0; k < count; ++k) strcpy(subs[k], spec.words[spec.first_at + k]);
+        for (k = 0; part && k < count; ++k) {
+            size_t n, before = learned, head;
+            XArgSpec whole;
+            if (!strcmp(subs[k], "help")) continue;
+            sprintf(shown, "%s %s --help", command, subs[k]);
+            sprintf(line, "%s <%s >%s %s --help", command, temp_in, temp_out, subs[k]);
+            printf("Running: %s\n", shown);
+            fflush(stdout);
+            SystemTags((CONST_STRPTR)line, NP_StackSize, 262144, TAG_DONE);
+            got = 0;
+            if ((file = Open((CONST_STRPTR)temp_out, MODE_OLDFILE))) {
+                got = Read(file, output, OUTPUT_MAX);
+                Close(file);
+            }
+            if (got <= 0) continue;
+            n = completion_learn_help(output, (size_t)got, part, XARGS_DEFINITION_MAX);
+            head = strlen(subs[k]) + 4;
+            /* A program that answers with its general help again has
+             * nothing of the subcommand's own to learn. */
+            if (n == top && !memcmp(part, definition, n)) { ++same; continue; }
+            if (!n || learned + head + n > XARGS_DEFINITION_MAX) continue;
+            sprintf(definition + learned, "in %s\n", subs[k]);
+            memcpy(definition + learned + head, part, n);
+            learned += head + n;
+            /* A part that does not fit the format is left out. */
+            if (!completion_args_parse(&whole, definition, learned)) learned = before;
+            else { options = whole.options; ++parts; }
+        }
+        if (part) FreeVec(part);
+        if (same) printf("%u subcommands answered with the program's general help: nothing more to learn from them.\n", same);
+        completion_args_parse(&spec, definition, learned);
+    }
+
     if (args[A_SHOW]) {
         fwrite(definition, 1, learned, stdout);
         rc = RETURN_OK;
@@ -194,7 +236,9 @@ int main(void)
         goto done;
     }
     Close(file);
-    if (help) printf("Learned %lu options of %s.\n", (unsigned long)options, name);
+    if (help && parts) printf("Learned %lu options of %s and of %u of its subcommands.\n", (unsigned long)options, name, parts);
+    else if (help && spec.first_count) printf("Learned %lu options and %u subcommands of %s.\n", (unsigned long)options, (unsigned)spec.first_count, name);
+    else if (help) printf("Learned %lu options of %s.\n", (unsigned long)options, name);
     else printf("Learned the template of %s: %lu arguments.\n", name, (unsigned long)spec.count);
     if (args[A_TO]) printf("Written to %s.\n", to);
     else printf("Written to %s. TAB in Limpet uses it from now on.\n", to);

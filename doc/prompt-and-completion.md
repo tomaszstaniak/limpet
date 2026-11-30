@@ -28,7 +28,18 @@ The setting is `prompt=system`, `path`, `status` or `colour` in
 ## What TAB completes
 
 TAB completes the word at the cursor; TAB again goes to the next match,
-Shift+TAB to the one before. The title bar shows how many there are.
+Shift+TAB to the one before.
+
+When there is more than one match, a list of them opens under the command
+line (over it when there is no room below). It shows eight matches at a
+time and moves along as you go through them; the one that is in the line
+is marked. Beside an option or a subcommand the list says what it does,
+where the command's definition has a description. The title bar shows how
+many matches there are and the description of the current one. The list is
+not part of the terminal's text: it goes away with the next key that is not
+TAB, and what it covered is there again.
+
+![The list of matches after eza -- and TAB: options with their descriptions](screenshots/completion-list.png)
 
 - The first word of the line: commands (the Shell's path, `C:`, resident
   commands and aliases).
@@ -65,15 +76,17 @@ the first it finds:
 3. `SYS:Packages/<command>/Completions/<command>`: a package installed by
    apkg in its usual place.
 4. The definitions that come with Limpet: 43 AmigaDOS commands (`Copy`,
-   `Delete`, `List`, `Assign`, `Protect`, `Search`, ...) and `apkg`.
+   `Delete`, `List`, `Assign`, `Protect`, `Search`, ...) and `apkg`, with
+   its commands, their options and a description of each.
 
 After `apkg run <package>`, TAB completes the arguments of the package's
 program: `apkg run eza --so` and TAB gives `--sort`. Places 1 and 3 are
 used, with the package's name. With `apkg --root Work:Apps run eza`, place
 3 is that drawer: `Work:Apps/eza/Completions/eza`.
 
-The packages of eza (0.23.5 revision 3) and Fastfetch (2.70.0 revision 6)
-bring their definitions. `apkg install eza` is all it takes.
+The packages of eza (from 0.23.5 revision 3) and Fastfetch (from 2.70.0
+revision 6) bring their definitions; from revision 4 and revision 7 on
+they also say what each option does. `apkg install eza` is all it takes.
 
 The keywords of the AmigaDOS commands were read from the commands
 themselves on mainline AROS and on AROS One 1.3. A few mainline commands
@@ -87,7 +100,8 @@ writes one from what the program says about itself:
 
     LimpetLearn mytool
 
-It runs `mytool --help`, reads the options from the text and writes
+It runs `mytool --help`, reads the options, what the text says about each
+of them and the list of subcommands, and writes
 `ENVARC:Limpet/Completions/mytool`. TAB uses the file at once. For an
 AmigaDOS command it runs `Command ?` instead and writes the template the
 command prints:
@@ -106,6 +120,7 @@ It always says which line it runs.
 | `SHOW` | print the definition, write nothing |
 | `REPLACE` | write over a definition that is already there |
 | `TO file` | write to another file |
+| `SUBCOMMANDS` | also run `mytool <subcommand> --help` for each subcommand and learn its options |
 
 What to know before you use it:
 
@@ -119,7 +134,10 @@ What to know before you use it:
   complete. The words a value may be are found when the text lists them
   (`[possible values: a, b]`, `<a|b|c>`, `{a,b,c}`); otherwise the option
   gets `<value>`, or `<file>` or `<dir>` when its value is named so.
-  Subcommands are not learned.
+- Subcommands are read from the list under a heading such as `Commands:`.
+  Their own options are learned only with `SUBCOMMANDS`, because that
+  starts the program once more for every subcommand. Subcommands of
+  subcommands are learned by name only.
 - The file is yours afterwards: edit it, add `dirs` or `values` lines, or
   delete it.
 
@@ -153,7 +171,10 @@ For a program with Unix-style options:
 | `option NAME ... <value>` | the option takes a value that TAB cannot guess |
 | `option NAME ... <file>`, `<dir>` | the value is a file, or a drawer |
 | `option NAME ... word ...` | the value is one of the words |
-| `in word ...` | the `option` lines below belong to these subcommands only |
+| `in word ...` | the `option` and `first` lines below belong to these subcommands only |
+| `in word/word` | ... to a subcommand of a subcommand |
+| `#: text` | under an `option` line: what the option does |
+| `#: word text` | under a `first` line: what that subcommand does |
 | `# ...` | a comment |
 
 For a program with subcommands, the options before the first `in` line
@@ -169,8 +190,31 @@ belong to every subcommand, the ones after it to the subcommands it names:
     option --nocapture
 
 After `mytool build --`, TAB offers `--release`, `--target` and
-`--verbose`; after `mytool test --`, `--nocapture` and `--verbose`. Only
-`option` lines may follow an `in` line.
+`--verbose`; after `mytool test --`, `--nocapture` and `--verbose`.
+
+A subcommand may have subcommands of its own. Name them with a `first`
+line in its part, and give their options in a part named with the path:
+
+    # ENVARC:Limpet/Completions/mytool
+    first remote build
+    #: remote Manage the places to fetch from
+    #: build Compile the project
+    in remote
+    first add remove
+    #: add Register a remote
+    option --all
+    in remote/add
+    option --fetch
+    #: Fetch at once
+
+After `mytool remote `, TAB goes through `add` and `remove`; after
+`mytool remote add --`, it offers `--fetch`. Only `option` and `first`
+lines may follow an `in` line.
+
+A description is a line that starts with `#:`, right under the line it
+describes. The list shows up to 79 bytes of it. Limpet 0.14.0 and 0.15.0
+read such a line as a comment, so a definition with descriptions works
+there too, without them.
 
 Option names are compared with case (`-l` is not `-L`). TAB offers an
 option's long spellings; the short one only when the option has no long
@@ -182,8 +226,10 @@ because an alias need not take the arguments of the command it is named
 after.
 
 A file Limpet cannot read as a definition (an unknown line, a name that is
-not in the template, more than 16384 bytes) is ignored as a whole, and
-Limpet looks in the next place.
+not in the template, more than 65536 bytes) is ignored as a whole, and
+Limpet looks in the next place. Limpet 0.14.0 and 0.15.0 read at most
+16384 bytes and know no `in word/word` and no `first` after `in`: keep to
+that in a file you publish for them too.
 
 ## Definitions in a program's archive
 
@@ -205,7 +251,8 @@ has a converter:
     python3 tools/completions/from-fish.py mytool.fish >Completions/mytool
 
 It takes the plain `complete -c` lines: the options, the words their
-values may be, the subcommands and the options of each subcommand. What a
+values may be, the subcommands, the options of each subcommand and the
+descriptions. What a
 fish file computes by running the program cannot be turned into a
 definition; such values become `<value>`.
 
@@ -213,14 +260,17 @@ definition; such values become `<value>`.
 
 - TAB itself never runs a command and does not read program files. A
   command is only run by `LimpetLearn`, when you ask.
-- Descriptions of the keywords and options are not shown.
+- The keywords of AmigaDOS commands have no descriptions: a template
+  holds none.
+- The list of matches is moved through with TAB and Shift+TAB only, not
+  with the arrow keys or the mouse.
 - Keywords are offered in the form the template has (`TO`), also when you
   typed lower case.
 - A positional argument is recognised by counting the words before it. A
   command line that mixes keywords and plain words in unusual ways can
   make Limpet offer only drawers where a file is meant, or the other way
   round. What TAB leaves out can still be typed.
-- One level of subcommands: `tool remote add --` gets the options of
-  `remote`.
+- A subcommand is recognised where it is typed right after the command
+  or the subcommand before it, with only options between them.
 - Several short options in one word (`-la`) are not looked into; an option
   among them that takes a value is not seen.

@@ -13,8 +13,14 @@
  *     option -l --long                       an option of a Unix-style program
  *     option --colour always auto never      an option with one of these words
  *     option -I --ignore <value>             ... with a value; <file>, <dir>
+ *     #: sort by this field                  what the option above does
  *     in build test                          the options below belong to
  *     option --release                       these subcommands only
+ *     in remote                              a subcommand with subcommands
+ *     first add remove                       of its own,
+ *     #: add register a remote               and what each of them does
+ *     in remote/add                          the options of "remote add"
+ *     option --fetch
  *
  * Lines starting with # and blank lines are skipped. "first" is for
  * programs without a template whose first word is a subcommand. An option
@@ -25,8 +31,9 @@
 #define XARGS_MAX 40
 #define XARGS_NAME 24
 #define XARGS_WORDS 48
-#define XARGS_DEFINITION_MAX 16384
+#define XARGS_DEFINITION_MAX 65536
 #define XARGS_OPTION_NAME 64
+#define XARGS_PATH 96
 
 enum { XARG_SWITCH = 1, XARG_KEYWORD = 2, XARG_MULTI = 4, XARG_REST = 8, XARG_TOGGLE = 16 };
 enum { XARG_ANY, XARG_DIR, XARG_VALUES };
@@ -51,7 +58,7 @@ typedef struct {
 } XArgSpec;
 
 /* Reads a definition. Returns 1, or 0 for a text that is not a definition
- * (too long, a line that is none of the six, a name that is not in the
+ * (too long, a line of an unknown kind, a name that is not in the
  * template, too many entries); *spec is then empty. */
 int completion_args_parse(XArgSpec *spec, const char *text, size_t length);
 
@@ -69,8 +76,8 @@ typedef struct {
     int names;           /* keyword names may be offered */
     const XArg *value_of; /* the argument whose value this is, or NULL */
     int first;           /* the first word of a program with "first" words */
-    const char *sub;     /* the first plain word after the command: its */
-    size_t sub_length;   /* subcommand, for the options of an "in" part */
+    char path[XARGS_PATH]; /* the subcommands typed after the command, */
+    size_t path_length;    /* joined with '/': "remote/add" */
     const char *option;  /* the word is the value of an option: what the */
     size_t option_length; /* option's line says after its names */
     unsigned used[XARGS_MAX / 32 + 1];

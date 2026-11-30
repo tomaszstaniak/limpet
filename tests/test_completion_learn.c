@@ -39,6 +39,11 @@ int main(void)
     assert(has("option --sort -s name Name size\n"));
     assert(has("option --ignore-glob -I <value>\n"));
     assert(!has("FILES") && !has("Usage"));
+    /* What the help says about an option becomes its description. */
+    assert(has("option --stdin\n#: read file names from stdin\n"));
+    assert(has("option --color always auto never\n#: When to use colours.\n"));
+    assert(has("option --sort -s name Name size\n#: which field to sort by\n"));
+    assert(has("#: glob patterns (pipe-separated) of files to ignore\n"));
 
     /* GNU style and a few others. */
     learn("Usage: tool [OPTION]... FILE\n"
@@ -64,6 +69,27 @@ int main(void)
     assert(has("option --quiet -q\n") && has("option -n <value>\n") && has("option -x\n"));
     assert(has("option --output -o <file>\n"));
     assert(!has("colo[u]r") && !has("bugs"));
+
+    assert(has("option --output -o <file>\n#: write to FILE\n") && has("option -x\n#: a switch\n"));
+    /* The description on the lines under the option; a long one is cut at a word. */
+    learn("  --jobs <N>\n          Number of parallel jobs, defaults to the number of processors of this machine\n"
+          "  --bare\n  --cost  price in $\n");
+    assert(has("option --jobs <value>\n#: Number of parallel jobs, defaults to the number of processors of this\n"));
+    assert(has("option --bare\noption --cost\n") && !has("price"));
+
+    /* Subcommands: the list under a header that speaks of commands. */
+    learn("Usage: apkg [options] <command>\n\nCommands:\n"
+          "  search [term]     Search available packages\n"
+          "  upgrade <id>      Install a newer version\n"
+          "  upgrade --all     Upgrade every package\n"
+          "  list\n"
+          "  build, b          Compile\n\n"
+          "Options:\n  --root <dir>      Package directory\n\nExamples:\n  apkg list\n");
+    assert(has("first search upgrade list build\n#: search Search available packages\n#: upgrade Install a newer version\n#: build Compile\n"));
+    assert(has("option --root <dir>\n#: Package directory\n") && !has("apkg"));
+    learn("The commands are:\n\n\tbug         start a bug report\n\tbuild       compile packages\n\nUse \"go help\"\n");
+    assert(has("first bug build\n#: bug start a bug report\n#: build compile packages\n") && !has("Use"));
+    assert(!*learn("Commands:\nnot indented\n"));
 
     /* Colour sequences are skipped. */
     learn("  \033[1m-c\033[m, \033[1m--config\033[m \033[3m<config>\033[m   the file\n");

@@ -181,10 +181,43 @@ int main(void)
     assert(tab("cargo test --target ") == 0);           /* not an option of test: a plain word follows */
     assert(tab("cargo ") == 2 && c.count == 3);
     assert(refused("in\noption --a\n"));
-    assert(refused("option --a\nin build\nfirst build\n"));   /* a part holds options only */
-    assert(refused("in bu/ild\noption --a\n"));
+    assert(refused("option --a\nin build\ntemplate A\n"));   /* a part holds options and subcommands */
+    assert(refused("in /build\noption --a\n") && refused("in build/\noption --a\n") && refused("in a//b\noption --a\n"));
+    assert(refused("in a\nfirst x\nfirst y\n"));
 
-    /* A long definition is one: the limit is 16 KB. */
+    /* Subcommands of subcommands. */
+    define("first remote build\noption --verbose\nin remote\nfirst add remove\n#: add Register a remote\noption --all\n"
+           "in remote/add\noption --fetch\n#: Fetch at once\noption --track <value>\nin remote/remove build\noption --force\n");
+    assert(tab("tool remote ") == 2 && c.count == 2 && offered("add") && offered("remove"));
+    assert(!strcmp(c.names[0], "add") && !strcmp(c.notes[0], "Register a remote") && !c.notes[1][0]);
+    assert(tab("tool remote --") == 2 && c.count == 2 && offered("--all") && offered("--verbose"));
+    assert(tab("tool remote add --") == 2 && c.count == 3 && offered("--fetch") && offered("--track") && offered("--verbose") && !offered("--all"));
+    assert(!strcmp(c.names[0], "--fetch") && !strcmp(c.notes[0], "Fetch at once") && !c.notes[1][0]);
+    assert(tab("tool remote --all add --f") == 2 && c.count == 1 && offered("--fetch"));
+    assert(tab("tool remote remove --") == 2 && offered("--force") && !offered("--fetch"));
+    assert(tab("tool build --") == 2 && offered("--force") && c.count == 2);
+    assert(tab("tool remote add origin ") == 0);
+    assert(tab("tool remote origin add --") == 2 && offered("--all") && !offered("--fetch"));   /* a plain word ends the subcommands */
+    assert(tab("tool remote add ") == 0 && !c.count);
+    /* Without a deeper part the first subcommand's options stay. */
+    define("first remote\nin remote\noption --all\n");
+    assert(tab("tool remote add --") == 2 && offered("--all"));
+
+    /* Descriptions: the #: line under an option, #: word text under first. */
+    define("first install remove\n#: remove Take a package off the disk\n#: install Put a package on the disk\n"
+           "option -s --sort name size\n#:   Sort by this field  \noption --plain\n# an ordinary comment\noption --json\n");
+    assert(tab("apkg ") == 2 && !strcmp(c.notes[0], "Put a package on the disk") && !strcmp(c.notes[1], "Take a package off the disk"));
+    assert(tab("apkg --") == 2 && c.count == 3);
+    assert(!strcmp(c.names[2], "--sort") && !strcmp(c.notes[2], "Sort by this field") && !c.notes[0][0] && !c.notes[1][0]);
+    {
+        /* A long description is cut, not refused. */
+        char text[400] = "option --long\n#: ";
+        memset(text + strlen(text), 'x', 300);
+        define(text);
+        assert(tab("p --") == 2 && strlen(c.notes[0]) == XCOMP_NOTE - 1);
+    }
+
+    /* A long definition is one: the limit is 64 KB. */
     {
         static char big[XARGS_DEFINITION_MAX];
         size_t n = 0;

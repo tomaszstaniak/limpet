@@ -14,7 +14,10 @@
  * "--long VALUE", "[possible values: a, b]" in the lines of the option,
  * "<a|b|c>" and "{a,b,c}" as the value. A value named like a file or a
  * directory becomes <file> or <dir>, a bool the words true and false.
- * Colour sequences in the text are skipped. */
+ * Colour sequences in the text are skipped. What the text says about an
+ * option becomes its description (a "#:" line). The indented lines under
+ * a header that speaks of commands ("Commands:") become the program's
+ * subcommands, with their descriptions. Not reentrant. */
 size_t completion_learn_help(const char *help, size_t length, char *out, size_t size);
 
 /* The text of "Command ?": the AmigaDOS template on its first line, with

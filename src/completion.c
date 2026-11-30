@@ -69,10 +69,13 @@ int completion_add(XCompletion *c,const char *s,int kind)
     if(pos<c->count && !compare(c->names[pos],name)) return 0;
     if(c->count==XCOMP_MAX) { c->limited=1; return 0; }
     memmove(c->names+pos+1,c->names+pos,(c->count-pos)*sizeof c->names[0]);
-    strcpy(c->names[pos],name); ++c->count;
+    memmove(c->notes+pos+1,c->notes+pos,(c->count-pos)*sizeof c->notes[0]);
+    strcpy(c->names[pos],name); c->notes[pos][0]=0; ++c->count;
     return 1;
 }
-int completion_add_word(XCompletion *c,const char *s)
+int completion_add_word(XCompletion *c,const char *s) { return completion_add_word_note(c,s,NULL,0); }
+size_t completion_shown(const XCompletion *c) { return c->applied && c->count?(c->next+c->count-1)%c->count:XCOMP_MAX; }
+int completion_add_word_note(XCompletion *c,const char *s,const char *note,size_t length)
 {
     size_t n=strlen(s), p=strlen(c->prefix), i, pos;
     if(!n || n+2>sizeof c->names[0] || !safe(s) || strchr(s,'/') || strchr(s,':') || n<p) return 0;
@@ -83,7 +86,18 @@ int completion_add_word(XCompletion *c,const char *s)
     for(i=c->words;i<c->count;i++) if(!compare(c->names[i],s)) return 0;
     if(c->count==XCOMP_MAX) { c->limited=1; return 0; }
     memmove(c->names+pos+1,c->names+pos,(c->count-pos)*sizeof c->names[0]);
+    memmove(c->notes+pos+1,c->notes+pos,(c->count-pos)*sizeof c->notes[0]);
     strcpy(c->names[pos],s); ++c->count; ++c->words;
+    c->notes[pos][0]=0;
+    if(note && length) {
+        if(length>=XCOMP_NOTE) {
+            /* Not in the middle of a character. */
+            length=XCOMP_NOTE-1;
+            while(length && ((unsigned char)note[length]&0xC0)==0x80) --length;
+        }
+        memcpy(c->notes[pos],note,length); c->notes[pos][length]=0;
+        if(!safe(c->notes[pos])) c->notes[pos][0]=0;
+    }
     return 1;
 }
 int completion_apply(XCompletion *c,XLineEditor *e,int reverse)

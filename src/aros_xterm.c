@@ -36,6 +36,7 @@
 #include "window_alpha.h"
 #include "console_name.h"
 #include "terminal_input.h"
+#include "utf8proc.h"
 #include <dos/var.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -130,7 +131,7 @@ static XMouseRelease mouse_releases;
 static XLineEditor command_editor;
 static XCompletion completion;
 static int completion_active;
-static char completion_status[96];
+static char completion_status[32+XCOMP_NOTE];
 #ifdef XTERM_PROCESS_PORT_CLIENTS
 /* This process port also carries client packets (aros_session.h), so TAB
  * enumeration runs in a child. While it runs, nothing may reply the Shell's
@@ -278,6 +279,121 @@ static const XTermScreen *display_screen(void)
     return &screen;
 }
 
+/* The list of matches under (or over) the command line while TAB goes
+   through them. It is drawn over the terminal's cells and is not part of
+   its text: the rows it covered come back when it goes. */
+#define MATCH_ROWS 8
+#define MATCH_NAME_MAX 40
+static struct {
+    int shown;
+    unsigned row,col,rows,width,name_width,note_width;
+    size_t first,current;
+    uint32_t fg,bg,note_fg;
+} match_list;
+static uint32_t match_mix(uint32_t a,uint32_t b,unsigned part)
+{
+    unsigned i; uint32_t out=0;
+    for(i=0;i<24;i+=8) out|=((((a>>i)&255)*(100-part)+((b>>i)&255)*part)/100)<<i;
+    return out;
+}
+static unsigned match_text_width(const char *text)
+{
+    size_t n=strlen(text),at=0; unsigned width=0;
+    while(at<n) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t used=utf8proc_iterate((const utf8proc_uint8_t *)text+at,(utf8proc_ssize_t)(n-at),&cp);
+        int w;
+        if(used<=0) break;
+        at+=(size_t)used; w=utf8proc_charwidth(cp);
+        if(w>0) width+=(unsigned)w;
+    }
+    return width;
+}
+/* The cell `at` cells into the text, blank past its end. */
+static void match_text_cell(const char *text,unsigned at,XTermCell *cell)
+{
+    size_t n=strlen(text),pos=0; unsigned col=0;
+    memset(cell,0,sizeof *cell); cell->ch=' '; cell->width=1;
+    while(pos<n) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t used=utf8proc_iterate((const utf8proc_uint8_t *)text+pos,(utf8proc_ssize_t)(n-pos),&cp);
+        int w;
+        if(used<=0) return;
+        pos+=(size_t)used; w=utf8proc_charwidth(cp);
+        if(w<=0) continue;
+        if(at==col) { cell->ch=(uint32_t)cp; cell->width=(unsigned char)w; cell->length=1; return; }
+        if(w==2 && at==col+1) { cell->ch=0; cell->width=0; return; }
+        col+=(unsigned)w;
+        if(col>at) return;
+    }
+}
+static void match_list_place(const XTermScreen *view,int live,unsigned cursor_row,unsigned cursor_col)
+{
+    size_t i; unsigned below,above,name_now;
+    match_list.shown=0;
+    if(!live || !completion_active || completion.count<2 || !completion_current(&completion,&command_editor) ||
+       view->rows<3 || view->columns<12) return;
+    match_list.current=completion_shown(&completion);
+    if(match_list.current>=completion.count) return;
+    match_list.name_width=match_list.note_width=0;
+    for(i=0;i<completion.count;++i) {
+        unsigned w=match_text_width(completion.names[i]);
+        if(w>match_list.name_width) match_list.name_width=w;
+        w=match_text_width(completion.notes[i]);
+        if(w>match_list.note_width) match_list.note_width=w;
+    }
+    if(match_list.name_width>MATCH_NAME_MAX) match_list.name_width=MATCH_NAME_MAX;
+    if(match_list.name_width+2>view->columns) match_list.name_width=view->columns-2;
+    match_list.width=match_list.name_width+2;
+    if(match_list.note_width) {
+        /* The descriptions take what the window's width leaves. */
+        unsigned room=view->columns>match_list.width+2?view->columns-match_list.width-2:0;
+        if(match_list.note_width>room) match_list.note_width=room;
+        if(match_list.note_width<8) match_list.note_width=0;
+        else match_list.width+=match_list.note_width+2;
+    }
+    below=view->rows-1-cursor_row; above=cursor_row;
+    match_list.rows=completion.count<MATCH_ROWS?(unsigned)completion.count:MATCH_ROWS;
+    if(below>=match_list.rows || below>=above) {
+        if(match_list.rows>below) match_list.rows=below;
+        match_list.row=cursor_row+1;
+    } else {
+        if(match_list.rows>above) match_list.rows=above;
+        match_list.row=cursor_row-match_list.rows;
+    }
+    if(!match_list.rows) return;
+    /* Under the word: the cursor stands after the match just put in. */
+    name_now=match_text_width(completion.names[match_list.current])+1;
+    match_list.col=cursor_col>name_now?cursor_col-name_now-1:0;
+    if(match_list.col+match_list.width>view->columns) match_list.col=view->columns-match_list.width;
+    match_list.first=match_list.current>match_list.rows/2?match_list.current-match_list.rows/2:0;
+    if(match_list.first+match_list.rows>completion.count) match_list.first=completion.count-match_list.rows;
+    match_list.bg=match_mix(theme.background,theme.foreground,18);
+    match_list.fg=theme.foreground;
+    match_list.note_fg=match_mix(theme.foreground,match_list.bg,40);
+    match_list.shown=1;
+}
+/* The list's cell at a screen position; 0 where the list is not. */
+static int match_list_cell(unsigned row,unsigned col,XTermCell *cell,uint32_t *fg,uint32_t *bg)
+{
+    size_t index; unsigned at; int current;
+    if(!match_list.shown || row<match_list.row || row>=match_list.row+match_list.rows ||
+       col<match_list.col || col>=match_list.col+match_list.width) return 0;
+    index=match_list.first+(row-match_list.row); at=col-match_list.col;
+    current=index==match_list.current;
+    *bg=current?theme.selection_bg:match_list.bg;
+    *fg=current?theme.selection_fg:match_list.fg;
+    memset(cell,0,sizeof *cell); cell->ch=' '; cell->width=1;
+    if(at>=1 && at<1+match_list.name_width) match_text_cell(completion.names[index],at-1,cell);
+    else if(match_list.note_width && at>=match_list.name_width+3 && at<match_list.name_width+3+match_list.note_width) {
+        match_text_cell(completion.notes[index],at-match_list.name_width-3,cell);
+        if(!current) *fg=match_list.note_fg;
+    }
+    /* A wide character cut by a column's end. */
+    if(cell->width==2 && (at+1==1+match_list.name_width || at+1==match_list.width-1)) { cell->ch=' '; cell->width=1; cell->length=0; }
+    return 1;
+}
+
 static void editor_sync(void)
 {
     console_input_stage(&process_session.line,command_editor.text,command_editor.length);
@@ -308,6 +424,16 @@ static int editor_submit(void)
     return 1;
 }
 
+/* The title after a TAB: which match of how many, and what it means. */
+static void completion_report(void)
+{
+    size_t shown=completion_shown(&completion);
+    const char *note=shown<completion.count?completion.notes[shown]:"";
+    snprintf(completion_status,sizeof completion_status,"TAB %lu/%lu%s%s%s",
+        (unsigned long)completion.next,(unsigned long)completion.count,
+        completion.limited?" (limited)":"",note[0]?": ":"",note);
+    clip_status=completion_status;
+}
 static int editor_key(UWORD code,UWORD qualifiers)
 {
     XLineAction action;
@@ -360,11 +486,7 @@ static int editor_key(UWORD code,UWORD qualifiers)
         else if(!completion_apply(&completion,&command_editor,shift))
             clip_status="TAB: completion exceeds editor bounds";
         else {
-            snprintf(completion_status,sizeof completion_status,
-                "TAB %lu/%lu%s",
-                (unsigned long)completion.next,(unsigned long)completion.count,
-                completion.limited?" (limited)":"");
-            clip_status=completion_status; editor_sync();
+            completion_report(); editor_sync();
         }
         return 1;
     }
@@ -397,11 +519,7 @@ static void completion_finished(void)
     else if(!completion_apply(&completion,&command_editor,completion_shift))
         clip_status="TAB: completion exceeds editor bounds";
     else {
-        snprintf(completion_status,sizeof completion_status,
-            "TAB %lu/%lu%s",
-            (unsigned long)completion.next,(unsigned long)completion.count,
-            completion.limited?" (limited)":"");
-        clip_status=completion_status; editor_sync();
+        completion_report(); editor_sync();
     }
 }
 #endif
@@ -668,7 +786,7 @@ static void kitty_damage(const XTermScreen *s,int live)
         if(!was->visible && !is->visible) continue;
         for(j=0;j<XKITTY_MAX_IMAGES;++j) if(j!=i && kitty_overlaps(is,&now[j])) alone=0;
         if(kitty_fast_enabled && !kitty_refreshing && !kitty_dirty && !moved && same_place &&
-           is->channels==3 && alone) { kitty_fast|=1u<<i;continue; }
+           is->channels==3 && alone && !match_list.shown) { kitty_fast|=1u<<i;continue; }
         kitty_forget_rows(s,was);kitty_forget_rows(s,is);
     }
     for(r=0;r<s->rows && r<MAX_ROWS;++r)
@@ -702,6 +820,13 @@ static unsigned kitty_composite(const XTermScreen *s,int live,unsigned row,unsig
         x0=image->placed_column*w;
         if(x0>=s->columns*w) continue;
         width=image->width<s->columns*w-x0?image->width:s->columns*w-x0;
+        /* The list of matches lies over pictures: its columns are left out. */
+        unsigned skip0=width,skip1=width;
+        if(match_list.shown && row>=match_list.row && row<match_list.row+match_list.rows) {
+            unsigned l0=match_list.col*w,l1=(match_list.col+match_list.width)*w;
+            skip0=l0>x0?(l0-x0<width?l0-x0:width):0;
+            skip1=l1>x0?(l1-x0<width?l1-x0:width):0;
+        }
         for(y=0;y<h;++y) {
             unsigned iy=(unsigned)(((long)row-first)*h)+y;
             const unsigned char *src;unsigned char *dst=pixels+y*pitch+x0*3;
@@ -709,12 +834,14 @@ static unsigned kitty_composite(const XTermScreen *s,int live,unsigned row,unsig
             src=image->pixels+(size_t)iy*image->width*image->channels;
             unsigned char *plane=alpha?alpha+y*alpha_pitch+x0:NULL;
             if(image->channels==3) {
-                memcpy(dst,src,width*3);
-                if(plane) memset(plane,255,width);
+                memcpy(dst,src,skip0*3);
+                memcpy(dst+skip1*3,src+skip1*3,(width-skip1)*3);
+                if(plane) { memset(plane,255,skip0); memset(plane+skip1,255,width-skip1); }
             } else {
                 unsigned x;
                 for(x=0;x<width;++x) {
                     unsigned a=src[x*4+3];
+                    if(x>=skip0 && x<skip1) continue;
                     if(plane) {
                         background_over_pixel(dst+x*3,plane+x,src[x*4],src[x*4+1],src[x*4+2],a);
                         continue;
@@ -963,6 +1090,7 @@ static void draw_screen(struct Window *window)
                          else ++perf_diag.model_torn_other; } }
       perf_draw_reason=0; }
 #endif
+    match_list_place(&screen,display==&command_view,screen.cursor_row,screen.cursor_column);
     kitty_damage(&screen,images_live);
     if(cursor && cursor_col && !screen_view_cell(&screen,screen.cursor_row,cursor_col).width)
         --cursor_col;
@@ -1039,6 +1167,7 @@ static void draw_screen(struct Window *window)
             XTermCell cell = screen_view_cell(&screen, row, col);
             int found=finding?search_marks[row*screen.columns+col]:0;
             int selected=found==2 || selection_contains(&selection,&screen,row,col);
+            int listed;
             paint_row[col].cell=cell;
             paint_row[col].fg=selected?theme.selection_fg:theme_fg(&theme,&cell);
             paint_row[col].bg=selected?theme.selection_bg:theme_bg(&theme,&cell);
@@ -1047,8 +1176,10 @@ static void draw_screen(struct Window *window)
                 ((cell.colour_flags&XCOLOUR_UNDERLINE || found==1 ||
                   (link_hovered && hyperlink_contains(&screen,&hovered_link,row,col)))
                  ?XPAINT_UNDERLINE:0);
+            listed=match_list_cell(row,col,&paint_row[col].cell,&paint_row[col].fg,&paint_row[col].bg);
+            if(listed) paint_row[col].flags=0;
             if(alpha_plane) {
-                int clear=background_cell_clear(&cell,selected);
+                int clear=!listed && background_cell_clear(&cell,selected);
                 paint_alpha[col]=clear?background_alpha:255;
                 /* A colour equal to the theme's still differs from none. */
                 if(clear) paint_row[col].flags|=XPAINT_CLEAR;

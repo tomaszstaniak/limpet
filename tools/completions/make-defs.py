@@ -4,7 +4,7 @@
     python3 tools/completions/make-defs.py
 
 One file per command, named as the command; the format is in
-src/completion_args.h. Comment lines are left out of the program."""
+src/completion_args.h. Comment lines are left out of the program; description lines (#:) stay."""
 import pathlib
 
 root = pathlib.Path(__file__).resolve().parents[2]
@@ -15,7 +15,7 @@ out = ['/* Made by tools/completions/make-defs.py from data/completions. Do not 
        'static const struct { const char *name, *text; } definitions[] = {']
 for path in names:
     lines = [l.strip() for l in path.read_text().splitlines()]
-    lines = [l for l in lines if l and not l.startswith("#")]
+    lines = [l for l in lines if l and (not l.startswith("#") or l.startswith("#:"))]
     for l in lines:
         if '"' in l or "\\" in l:
             raise SystemExit("%s: a quote or backslash in %r" % (path.name, l))

@@ -124,64 +124,90 @@ static int option_line(const char *text, size_t n, size_t *values)
     return names && marks <= 1 && !(marks && words);
 }
 
-/* The option lines of a definition, one after another: the line after the
- * word "option" and where its values begin. */
-/* Walks the option lines of a definition. A line "in a b" starts a part
- * whose options belong to the subcommands a and b only; the lines before
- * the first "in" belong to the program as a whole. */
+/* The next line of the definition, without the blanks around it. */
+static int def_line(const XArgSpec *spec, size_t *pos, size_t *s, size_t *w)
+{
+    size_t end = *pos;
+    if (end >= spec->length) return 0;
+    while (end < spec->length && spec->text[end] != '\n') ++end;
+    *s = *pos;
+    *w = end;
+    *pos = end + 1;
+    if (*w > *s && spec->text[*w - 1] == '\r') --*w;
+    while (*s < *w && blank(spec->text[*s])) ++*s;
+    while (*w > *s && blank(spec->text[*w - 1])) --*w;
+    return 1;
+}
+/* Whether the line begins with the word and a blank. */
+static int keyword(const XArgSpec *spec, size_t s, size_t w, const char *word)
+{
+    size_t n = strlen(word);
+    return w - s > n && !memcmp(spec->text + s, word, n) && blank(spec->text[s + n]);
+}
+static int note_line(const XArgSpec *spec, size_t s, size_t w)
+{
+    return w - s > 2 && spec->text[s] == '#' && spec->text[s + 1] == ':';
+}
+
+/* Walks the lines of a definition. A line "in a b/c" starts a part whose
+ * lines belong to the subcommand a and to the subcommand c of b only; the
+ * lines before the first "in" belong to the program as a whole. */
 typedef struct {
     size_t pos;
     const char *scope;      /* the words of the current "in" line, or NULL */
     size_t scope_length;
 } OptionWalk;
 
-static int in_scope(const OptionWalk *walk, const char *sub, size_t sub_length)
+static int in_scope(const OptionWalk *walk, const char *path, size_t path_length)
 {
     size_t at = 0, s, e;
     if (!walk->scope) return 1;
-    if (!sub) return 0;
+    if (!path_length) return 0;
     while (token(walk->scope, &at, walk->scope_length, &s, &e))
-        if (e - s == sub_length && !memcmp(walk->scope + s, sub, sub_length)) return 1;
+        if (e - s == path_length && !memcmp(walk->scope + s, path, path_length)) return 1;
     return 0;
 }
 
-/* The next option line that applies after the subcommand `sub` (NULL: none
- * typed yet): the line after the word "option" and where its values begin. */
-static int option_next(const XArgSpec *spec, OptionWalk *walk, const char *sub, size_t sub_length,
-                       const char **line, size_t *n, size_t *values)
+/* The next option line that applies after the subcommands of `path`
+ * (empty: none typed yet): the line after the word "option", where its
+ * values begin, and the description in the "#:" line under it. */
+static int option_next(const XArgSpec *spec, OptionWalk *walk, const char *path, size_t path_length,
+                       const char **line, size_t *n, size_t *values, const char **note, size_t *note_length)
 {
-    while (walk->pos < spec->length) {
-        size_t end = walk->pos, s, w;
-        while (end < spec->length && spec->text[end] != '\n') ++end;
-        s = walk->pos;
-        w = end;
-        walk->pos = end + 1;
-        if (w > s && spec->text[w - 1] == '\r') --w;
-        while (s < w && blank(spec->text[s])) ++s;
-        while (w > s && blank(spec->text[w - 1])) --w;
-        if (w - s >= 3 && !memcmp(spec->text + s, "in", 2) && blank(spec->text[s + 2])) {
+    size_t s, w;
+    while (def_line(spec, &walk->pos, &s, &w)) {
+        size_t next = walk->pos, ns, nw;
+        if (keyword(spec, s, w, "in")) {
             walk->scope = spec->text + s + 2;
             walk->scope_length = w - s - 2;
             continue;
         }
-        if (w - s < 7 || memcmp(spec->text + s, "option", 6) || !blank(spec->text[s + 6])) continue;
-        if (!in_scope(walk, sub, sub_length)) continue;
+        if (!keyword(spec, s, w, "option")) continue;
+        if (!in_scope(walk, path, path_length)) continue;
         *line = spec->text + s + 6;
         *n = w - s - 6;
         if (!option_line(*line, *n, values)) continue;
+        *note = NULL;
+        *note_length = 0;
+        if (def_line(spec, &next, &ns, &nw) && note_line(spec, ns, nw)) {
+            ns += 2;
+            while (ns < nw && blank(spec->text[ns])) ++ns;
+            *note = spec->text + ns;
+            *note_length = nw - ns;
+        }
         return 1;
     }
     return 0;
 }
 
 /* The option a word names, exactly as spelled (-l is not -L). */
-static int option_find(const XArgSpec *spec, const char *sub, size_t sub_length, const char *word, size_t length,
+static int option_find(const XArgSpec *spec, const char *path, size_t path_length, const char *word, size_t length,
                        const char **values, size_t *values_length)
 {
     OptionWalk walk = { 0, NULL, 0 };
-    size_t n, at_values;
-    const char *line;
-    while (option_next(spec, &walk, sub, sub_length, &line, &n, &at_values)) {
+    size_t n, at_values, note_length;
+    const char *line, *note;
+    while (option_next(spec, &walk, path, path_length, &line, &n, &at_values, &note, &note_length)) {
         size_t at = 0, s, e;
         while (at < at_values && token(line, &at, at_values, &s, &e))
             if (e - s == length && !memcmp(line + s, word, length)) {
@@ -193,10 +219,77 @@ static int option_find(const XArgSpec *spec, const char *sub, size_t sub_length,
     return 0;
 }
 
+/* The "first" line for `path` (empty: the program's own): its words, and
+ * where the lines under it begin. */
+static int first_line(const XArgSpec *spec, const char *path, size_t path_length,
+                      const char **words, size_t *n, size_t *under)
+{
+    OptionWalk walk = { 0, NULL, 0 };
+    size_t s, w;
+    while (def_line(spec, &walk.pos, &s, &w)) {
+        if (keyword(spec, s, w, "in")) {
+            walk.scope = spec->text + s + 2;
+            walk.scope_length = w - s - 2;
+            continue;
+        }
+        if (!keyword(spec, s, w, "first")) continue;
+        if (path_length ? !(walk.scope && in_scope(&walk, path, path_length)) : walk.scope != NULL) continue;
+        *words = spec->text + s + 5;
+        *n = w - s - 5;
+        *under = walk.pos;
+        return 1;
+    }
+    return 0;
+}
+
+/* The description of one word of a "first" line: a line "#: word text"
+ * among the "#:" lines under it. */
+static void word_note(const XArgSpec *spec, size_t pos, const char *word, size_t length,
+                      const char **note, size_t *note_length)
+{
+    size_t s, w;
+    *note = NULL;
+    *note_length = 0;
+    while (def_line(spec, &pos, &s, &w) && note_line(spec, s, w)) {
+        size_t at = s + 2, a, b;
+        if (token(spec->text, &at, w, &a, &b) && b - a == length && !memcmp(spec->text + a, word, length)) {
+            while (at < w && blank(spec->text[at])) ++at;
+            *note = spec->text + at;
+            *note_length = w - at;
+            return;
+        }
+    }
+}
+
+/* Whether `word` is a subcommand of the subcommand `path`: the "first"
+ * line of the path names it, or an "in" line names the longer path. */
+static int sub_known(const XArgSpec *spec, const char *path, size_t path_length, const char *word, size_t length)
+{
+    char next[XARGS_PATH];
+    const char *words;
+    size_t pos = 0, s, w, n, under, total = path_length + 1 + length;
+    if (total >= sizeof next) return 0;
+    memcpy(next, path, path_length);
+    next[path_length] = '/';
+    memcpy(next + path_length + 1, word, length);
+    while (def_line(spec, &pos, &s, &w)) {
+        size_t at = s + 2, a, b;
+        if (!keyword(spec, s, w, "in")) continue;
+        while (token(spec->text, &at, w, &a, &b))
+            if (b - a >= total && !memcmp(spec->text + a, next, total) && (b - a == total || spec->text[a + total] == '/')) return 1;
+    }
+    if (first_line(spec, path, path_length, &words, &n, &under)) {
+        size_t at = 0, a, b;
+        while (token(words, &at, n, &a, &b))
+            if (b - a == length && !memcmp(words + a, word, length)) return 1;
+    }
+    return 0;
+}
+
 int completion_args_parse(XArgSpec *spec, const char *text, size_t length)
 {
     size_t pos = 0;
-    int have_template = 0, in_part = 0;
+    int have_template = 0, in_part = 0, part_first = 0;
     memset(spec, 0, sizeof *spec);
     if (length > XARGS_DEFINITION_MAX) return 0;
     while (pos < length) {
@@ -212,7 +305,7 @@ int completion_args_parse(XArgSpec *spec, const char *text, size_t length)
         end = s;
         while (end < w && !blank(text[end])) ++end;
 #define LINE(word) (end - s == sizeof word - 1 && !memcmp(text + s, word, sizeof word - 1))
-        if (in_part && !LINE("option") && !LINE("in")) goto bad;   /* a part holds options only */
+        if (in_part && !LINE("option") && !LINE("in") && !LINE("first")) goto bad;
         if (LINE("template")) {
             size_t i;
             if (have_template) goto bad;
@@ -247,18 +340,33 @@ int completion_args_parse(XArgSpec *spec, const char *text, size_t length)
             if (!(a = find(spec, text + i, e - i)) || (a->flags & XARG_SWITCH)) goto bad;
             if (!pool(spec, text + e, w - e, &a->values_at, &a->values_count)) goto bad;
             a->kind = XARG_VALUES;
+        } else if (LINE("first") && in_part) {
+            /* The subcommands of the part's subcommands; they stay in the text. */
+            size_t at = end, a, b, k, words = 0;
+            if (part_first) goto bad;
+            part_first = 1;
+            while (token(text, &at, w, &a, &b)) {
+                if (b - a >= XARGS_OPTION_NAME) goto bad;
+                for (k = a; k < b; ++k)
+                    if (!name_char(text[k])) goto bad;
+                ++words;
+            }
+            if (!words) goto bad;
         } else if (LINE("first")) {
             if (spec->first_count || !pool(spec, text + end, w - end, &spec->first_at, &spec->first_count)) goto bad;
         } else if (LINE("in")) {
             /* The subcommands the option lines below belong to. */
             size_t at = end, a, b, k, words = 0;
             while (token(text, &at, w, &a, &b)) {
+                /* A name, or a path of names: remote/add. */
+                if (b - a >= XARGS_PATH || text[a] == '/' || text[b - 1] == '/') goto bad;
                 for (k = a; k < b; ++k)
-                    if (!name_char(text[k])) goto bad;
+                    if (!name_char(text[k]) && !(text[k] == '/' && text[k - 1] != '/')) goto bad;
                 ++words;
             }
             if (!words) goto bad;
             in_part = 1;
+            part_first = 0;
         } else if (LINE("option")) {
             size_t values;
             if (!option_line(text + end, w - end, &values)) goto bad;
@@ -351,6 +459,7 @@ void completion_args_context(const XArgSpec *spec, const char *line, size_t from
     const char *option = NULL;
     size_t option_length = 0;
     unsigned words = 0;
+    int closed = 0;      /* the subcommands have ended: a plain word came */
     memset(out, 0, sizeof *out);
     while (next_word(line, &at, start, &s, &e)) {
         unsigned i;
@@ -365,10 +474,18 @@ void completion_args_context(const XArgSpec *spec, const char *line, size_t from
             /* An option is not one of the command's own words. One that
              * takes a value takes the next word. */
             --words;
-            if (!option_find(spec, out->sub, out->sub_length, line + s, e - s, &option, &option_length) || !option_length) option = NULL;
+            if (!option_find(spec, out->path, out->path_length, line + s, e - s, &option, &option_length) || !option_length) option = NULL;
             continue;
         }
-        if (!out->sub && line[s] != '"') { out->sub = line + s; out->sub_length = e - s; }
+        /* The subcommands: the first plain word, then each word the
+         * definition knows as a subcommand of the ones before it. */
+        if (!closed && line[s] != '"' && e - s + out->path_length + 1 < sizeof out->path &&
+            !memchr(line + s, '/', e - s) && !memchr(line + s, ':', e - s) &&
+            (!out->path_length || sub_known(spec, out->path, out->path_length, line + s, e - s))) {
+            if (out->path_length) out->path[out->path_length++] = '/';
+            memcpy(out->path + out->path_length, line + s, e - s);
+            out->path_length += e - s;
+        } else closed = 1;
         if (line[s] != '"')
             for (i = 0; i < spec->count; ++i) {
                 const XArg *a = &spec->args[i];
@@ -399,6 +516,15 @@ void completion_args_context(const XArgSpec *spec, const char *line, size_t from
         out->kind = XARG_VALUES;
         return;
     }
+    {
+        const char *list;
+        size_t n, under;
+        if (out->path_length && !closed && first_line(spec, out->path, out->path_length, &list, &n, &under)) {
+            out->first = 1;
+            out->kind = XARG_VALUES;
+            return;
+        }
+    }
     out->names = 1;
     out->value_of = positional(spec, out, 0);
     out->kind = out->value_of ? out->value_of->kind : XARG_ANY;
@@ -424,9 +550,9 @@ int completion_args_offer_from(XCompletion *c, const XArgSpec *spec, size_t from
         /* The options: their long spellings, or the short one of an
          * option that has no long one. */
         OptionWalk walk = { 0, NULL, 0 };
-        size_t n, values;
-        const char *line;
-        while (option_next(spec, &walk, context.sub, context.sub_length, &line, &n, &values)) {
+        size_t n, values, note_length;
+        const char *line, *note;
+        while (option_next(spec, &walk, context.path, context.path_length, &line, &n, &values, &note, &note_length)) {
             size_t at, s, e;
             int pass, added = 0;
             for (pass = 0; pass < 2 && !added; ++pass)
@@ -435,7 +561,7 @@ int completion_args_offer_from(XCompletion *c, const XArgSpec *spec, size_t from
                     if (!pass && (e - s < 3 || line[s + 1] != '-')) continue;
                     memcpy(word, line + s, e - s);
                     word[e - s] = 0;
-                    completion_add_word(c, word);
+                    completion_add_word_note(c, word, note, note_length);
                     added = 1;
                 }
         }
@@ -453,7 +579,18 @@ int completion_args_offer_from(XCompletion *c, const XArgSpec *spec, size_t from
         return 2;
     }
     if (context.first) {
-        for (i = 0; i < spec->first_count; ++i) completion_add_word(c, spec->words[spec->first_at + i]);
+        /* The subcommands, of the program or of the subcommands typed. */
+        const char *list, *note;
+        size_t n, under, at = 0, s, e, note_length;
+        if (first_line(spec, context.path, context.path_length, &list, &n, &under))
+            while (token(list, &at, n, &s, &e)) {
+                char word[XARGS_OPTION_NAME];
+                if (e - s >= sizeof word) continue;
+                memcpy(word, list + s, e - s);
+                word[e - s] = 0;
+                word_note(spec, under, list + s, e - s, &note, &note_length);
+                completion_add_word_note(c, word, note, note_length);
+            }
         return 2;
     }
     if (context.kind == XARG_VALUES && context.value_of)

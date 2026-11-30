@@ -23,6 +23,25 @@ Author: Tomasz Staniak, https://tomaszstaniak.com
 Project: https://github.com/tomaszstaniak/limpet
 
 
+New in 0.16.0
+-------------
+
+TAB shows its matches. With more than one match a list opens under the
+command line, eight at a time, the current one marked. Beside an option
+or a subcommand the list says what it does, where the command's
+definition has a description; the title bar shows the same for the
+current match. The list goes away with the next key that is not TAB.
+
+"apkg " and TAB lists apkg's commands with what each does. The packages
+eza 0.23.5 revision 4 and Fastfetch 2.70.0 revision 7 bring descriptions
+of their options. In your own definitions, a line "#: text" under an
+option line is its description.
+
+Subcommands of subcommands: a definition can give "remote add" its own
+options (in remote/add). LimpetLearn now also reads what the help says
+about each option and the list of subcommands; with SUBCOMMANDS it learns
+the options of every subcommand as well.
+
 New in 0.15.0
 -------------
 

@@ -7,7 +7,8 @@ Reads the plain `complete -c <command> ...` lines: -s and -l (the option's
 spellings), -a (the words its value may be), -r and -x (it takes a value),
 -F and -f (the value is a file, or is not), and -n with
 __fish_use_subcommand (the subcommands) or __fish_seen_subcommand_from
-(the options of those subcommands). Lines that call fish functions
+(the options of those subcommands), and -d (the description, also the
+one after a tab in an -a word). Lines that call fish functions
 or other programs cannot be turned into a definition: their options are
 written with <value>, and the script says on stderr what it left out.
 The format is described in doc/prompt-and-completion.md."""
@@ -37,6 +38,22 @@ def statements(text):
     return out
 
 
+def note(text):
+    """A description as a #: line holds it: one line, at most 76 bytes."""
+    text = " ".join(text.split())
+    while len(text.encode()) > 76:
+        text = text.rsplit(" ", 1)[0] if " " in text else text[:-1]
+    return text
+
+
+def described(text):
+    """word -> description, from "word\\tdescription" pairs of an -a list."""
+    out = {}
+    for word, quoted, bare in re.findall(r"(\S+?)\\t(?:'((?:[^'\\]|\\.)*)'|(\S*))", text):
+        out[word] = note(quoted or bare)
+    return out
+
+
 def values(text, dropped):
     # Descriptions go first: they may hold anything, brackets too.
     text = re.sub(r"\\t(?:'(?:[^'\\]|\\.)*'|\S*)", " ", text)
@@ -51,24 +68,26 @@ def values(text, dropped):
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
-    first, dropped, skipped, unknown = [], [], 0, 0
+    first, notes, dropped, skipped, unknown = [], {}, [], 0, 0
     parts = {(): []}        # the subcommands a part belongs to -> its option lines
     for words in statements(open(sys.argv[1], encoding="utf-8").read()):
-        names, value, takes, files, condition = [], None, False, True, ""
+        names, value, takes, files, condition, about, pairs = [], None, False, True, "", "", {}
         i = 1
         while i < len(words):
             w = words[i]
             arg = words[i + 1] if i + 1 < len(words) else ""
             if w in ("-n", "--condition"):
                 condition = arg; i += 2
-            elif w in ("-c", "--command", "-d", "--description", "-w", "--wraps"):
+            elif w in ("-d", "--description"):
+                about = note(arg); i += 2
+            elif w in ("-c", "--command", "-w", "--wraps"):
                 i += 2
             elif w in ("-s", "--short-option", "-o", "--old-option"):
                 names.append("-" + arg); i += 2
             elif w in ("-l", "--long-option"):
                 names.append("--" + arg); i += 2
             elif w in ("-a", "--arguments"):
-                value = values(arg, dropped); takes = True; i += 2
+                pairs = described(arg); value = values(arg, dropped); takes = True; i += 2
             elif w in ("-x", "--exclusive"):
                 takes = True; files = False; i += 1
             elif w in ("-r", "--require-parameter"):
@@ -90,6 +109,9 @@ def main():
             # A line without an option, for the first word: the subcommands.
             if value and not part and condition:
                 first += [w for w in value if w not in first]
+                for w in value:
+                    if pairs.get(w) or (about and len(value) == 1):
+                        notes.setdefault(w, pairs.get(w) or about)
             else:
                 skipped += 1
             continue
@@ -101,7 +123,11 @@ def main():
         elif takes:
             line += " <file>" if files and value is None and "-a" not in words else " <value>"
         parts.setdefault(part, []).append(line)
-    out = (["first " + " ".join(first)] if first else []) + parts.pop(())
+        if about:
+            parts[part].append("#: " + about)
+    out = ["first " + " ".join(first)] if first else []
+    out += ["#: %s %s" % (w, notes[w]) for w in first if w in notes]
+    out += parts.pop(())
     for part, lines in parts.items():
         out += ["in " + " ".join(part)] + lines
     print("\n".join(out))

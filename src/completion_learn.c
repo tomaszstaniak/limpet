@@ -49,6 +49,30 @@ static unsigned words(Out *o, const char *list, size_t n, const char *separators
     return count;
 }
 
+/* The "#:" line of an option: what its help says about it, text[0..n),
+ * up to the first bracket note ("[default: x]") and at most 72 bytes,
+ * ending at a word. */
+static void describe(Out *o, const char *text, size_t n)
+{
+    size_t s = 0, e, k;
+    while (s < n && (text[s] == ' ' || text[s] == '\t' || text[s] == ':')) ++s;
+    e = s;
+    while (e < n && (unsigned char)text[e] >= 32 && !(text[e] == '[' && e > s)) ++e;
+    if (e - s > 72) {
+        e = s + 72;
+        while (e > s && text[e] != ' ') --e;
+        /* A word longer than the line: cut it at a character's start. */
+        if (e == s) for (e = s + 72; ((unsigned char)text[e] & 0xC0) == 0x80; --e) {}
+    }
+    while (e > s && text[e - 1] == ' ') --e;
+    for (k = s; k < e; ++k)
+        if (text[k] == '$' || text[k] == '`') return;       /* not shown by TAB anyway */
+    if (e - s < 3 || text[s] == '[') return;
+    puts_(o, "#: ");
+    put(o, text + s, e - s);
+    puts_(o, "\n");
+}
+
 /* One option: the line from its first '-' (line[0..n)) and the lines that
  * continue it (more[0..more_n)). */
 static void option(Out *o, const char *line, size_t n, const char *more, size_t more_n)
@@ -153,17 +177,94 @@ static void option(Out *o, const char *line, size_t n, const char *more, size_t 
         }
     }
     puts_(o, "\n");
+    /* The description: after two spaces on the option's line, or the
+     * lines under it. */
+    for (k = takes ? value_e : i; k + 1 < n && !((line[k] == ' ' && line[k + 1] == ' ') || line[k] == '\t' || line[k] == ':'); ++k) {}
+    while (k < n && (line[k] == ' ' || line[k] == '\t' || line[k] == ':')) ++k;
+    if (k < n && n - k >= 3) describe(o, line + k, n - k);
+    else describe(o, more, more_n);
     if (o->full) { o->used = start; o->full = 1; }     /* never half a line */
+}
+
+/* The subcommands of a help text, gathered while its lines go by: the
+ * "first" line and the "#:" lines under it. */
+typedef struct {
+    char words[1200], notes[6000];
+    size_t words_n, notes_n;
+    unsigned count;
+    int open, fresh;        /* inside the list; its header was the last line */
+    size_t indent;          /* of the header */
+} Commands;
+
+static int has_word(const Commands *c, const char *word, size_t n)
+{
+    size_t at = 0;
+    while (at < c->words_n) {
+        size_t e = at;
+        while (e < c->words_n && c->words[e] != ' ') ++e;
+        if (e - at == n && !memcmp(c->words + at, word, n)) return 1;
+        at = e + 1;
+    }
+    return 0;
+}
+
+/* One line of the text, cur[0..n) with `s` blanks before its first
+ * character. A header is a line that ends in ':' and speaks of commands
+ * ("Commands:", "Available Commands:", "SUBCOMMANDS:"); the list is the
+ * indented lines under it, up to an empty line. */
+static void command_line(Commands *c, const char *cur, size_t n, size_t s)
+{
+    size_t e, k;
+    while (n > s && (cur[n - 1] == ' ' || cur[n - 1] == '\t')) --n;
+    if (s == n) {
+        if (!c->fresh) c->open = 0;
+        c->fresh = 0;
+        return;
+    }
+    if (cur[n - 1] == ':' && cur[s] != '-' && holds(cur + s, n - s, "command")) {
+        c->open = c->fresh = 1;
+        c->indent = s;
+        return;
+    }
+    c->fresh = 0;
+    if (!c->open) return;
+    if (s <= c->indent) { c->open = 0; return; }
+    for (e = s; e < n && name_char(cur[e]); ++e) {}
+    if (e == s || cur[s] == '-' || cur[s] == '.' || e - s >= 24 || (e < n && !strchr(" ,\t", cur[e]))) return;
+    if (c->count == 40 || has_word(c, cur + s, e - s) || c->words_n + (e - s) + 1 > sizeof c->words) return;
+    memcpy(c->words + c->words_n, cur + s, e - s);
+    c->words_n += e - s;
+    c->words[c->words_n++] = ' ';
+    ++c->count;
+    /* The description begins after two blanks or a tab. */
+    for (k = e; k + 1 < n && !((cur[k] == ' ' && cur[k + 1] == ' ') || cur[k] == '\t'); ++k) {}
+    while (k < n && (cur[k] == ' ' || cur[k] == '\t')) ++k;
+    if (n - k >= 3 && c->notes_n + (e - s) + 90 < sizeof c->notes) {
+        Out o = { c->notes + c->notes_n, sizeof c->notes - c->notes_n, 0, 0 };
+        size_t mark;
+        puts_(&o, "#: ");
+        put(&o, cur + s, e - s);
+        puts_(&o, " ");
+        mark = o.used;
+        describe(&o, cur + k, n - k);
+        /* describe writes a line of its own: join it to the word. */
+        if (o.used > mark + 3 && !o.full) {
+            memmove(o.out + mark, o.out + mark + 3, o.used - mark - 3);
+            c->notes_n += o.used - 3;
+        }
+    }
 }
 
 size_t completion_learn_help(const char *help, size_t length, char *out, size_t size)
 {
+    static Commands commands;
     /* The text without colour sequences (ESC [ ... letter), in place of the
      * original: lines are short, so a fixed line buffer is enough. */
     char line[512], more[1024];
     size_t pos = 0, n = 0, more_n = 0;
     int have = 0;
     Out o = { out, size, 0, 0 };
+    memset(&commands, 0, sizeof commands);
     while (pos <= length && !o.full) {
         char cur[512];
         size_t cn = 0, s;
@@ -180,6 +281,7 @@ size_t completion_learn_help(const char *help, size_t length, char *out, size_t 
         }
         ++pos;
         for (s = 0; s < cn && (cur[s] == ' ' || cur[s] == '\t'); ++s) {}
+        command_line(&commands, cur, cn, s);
         if (end || s == cn || (cur[s] == '-' && s + 1 < cn && (cur[s + 1] == '-' || name_char(cur[s + 1]) || cur[s + 1] == '?'))) {
             /* An option's lines end here: at the next option, an empty
              * line, or the end of the text. */
@@ -197,6 +299,12 @@ size_t completion_learn_help(const char *help, size_t length, char *out, size_t 
             more[more_n++] = ' ';
         } else have = have && s > 0;
         if (end) break;
+    }
+    if (commands.count && o.used + 6 + commands.words_n + commands.notes_n <= size) {
+        puts_(&o, "first ");
+        put(&o, commands.words, commands.words_n - 1);
+        puts_(&o, "\n");
+        put(&o, commands.notes, commands.notes_n);
     }
     return o.used;
 }

@@ -1,10 +1,55 @@
-# apkg, the package manager: its commands.
+# apkg, the package manager: its commands and options, as apkg --help has them.
 first search show install list update outdated recent upgrade rollback remove verify info doctor run open self-update
+#: search Search available packages
+#: show Show package details and requirements
+#: install Install a package
+#: list List installed packages
+#: update Refresh the package catalogue
+#: outdated List installed packages with updates
+#: recent List applications recently added to the catalogue
+#: upgrade Install a newer version or revision
+#: rollback Restore the previous package revision
+#: remove Remove a package; keep locally modified files
+#: verify Check installed files for changes
+#: info Show the installed package record
+#: doctor Report installation and recovery problems
+#: run Start an installed application
+#: open Open an installed package's drawer on the desktop
+#: self-update Update apkg and its PkgManager
 option --root <dir>
+#: Package directory (default: SYS:Packages)
 option --plain
+#: Disable formatting and progress output
+option --color always auto never
+#: Colour output
 option --json
-option --yes
+#: Output search, list, outdated and recent as JSON
 option --all
+#: With outdated: every package; with upgrade: all that can be upgraded
+option --yes
+#: Carry out an install plan that changes other packages
+option --verbose
+#: Also show download addresses and file locations
 option --check
+#: With run or self-update: say what would happen, change nothing
 option --help
 option --version
+#: Show version and build information
+in recent
+option --limit <value>
+#: At most this many (default 10; 0 = all)
+option --days <value>
+#: Added in the last n days
+option --since <value>
+#: Added on or after YYYY-MM-DD
+option --builds
+#: Also new builds of older applications
+option --since-last-update
+#: What the last apkg update brought
+in self-update
+option --drawer <dir>
+#: Update this apkg with the installation in the drawer
+option --apkg-only
+#: Update this apkg on its own, without PkgManager
+option --recover
+#: Finish or undo an update that was interrupted

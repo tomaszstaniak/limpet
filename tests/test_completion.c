@@ -84,5 +84,22 @@ int main(void)
       assert(completion_prepare(&c,&e)); assert(completion_add(&c,"filename",0));
       assert(!completion_apply(&c,&e,0));
       assert(e.cursor==cursor && !strcmp(e.text,full) && !e.selecting); }
+    /* Descriptions stay with their words while words and files are added
+     * in any order; the shown match is the one the last TAB put in. */
+    input("tool "); assert(completion_prepare(&c,&e));
+    assert(completion_shown(&c)==XCOMP_MAX);
+    assert(completion_add_word_note(&c,"remove","Take it off",11));
+    assert(completion_add_word_note(&c,"add","Put it on",9));
+    assert(completion_add_word(&c,"list"));
+    assert(completion_add(&c,"file.txt",0) && completion_add(&c,"about",0));
+    assert(c.count==5 && c.words==3);
+    assert(!strcmp(c.names[0],"add") && !strcmp(c.notes[0],"Put it on"));
+    assert(!strcmp(c.names[1],"list") && !c.notes[1][0]);
+    assert(!strcmp(c.names[2],"remove") && !strcmp(c.notes[2],"Take it off"));
+    assert(!strcmp(c.names[3],"about") && !c.notes[3][0] && !c.notes[4][0]);
+    assert(completion_apply(&c,&e,0) && completion_shown(&c)==0);
+    assert(completion_apply(&c,&e,0) && completion_shown(&c)==1);
+    assert(completion_apply(&c,&e,1) && completion_shown(&c)==0);
+    assert(completion_apply(&c,&e,1) && completion_shown(&c)==4);
     puts("completion: PASS"); return 0;
 }
