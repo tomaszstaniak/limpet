@@ -40,8 +40,7 @@ definitions that programs and packages bring along or that `LimpetLearn`
 writes from a program's help. Further work:
 
 - Several terminals in one window: tabs and panes.
-- Completion: moving through the list with the arrow keys, definitions
-  for more programs.
+- Completion: definitions for more programs.
 - Prompt segments that need the Shell's help: time taken, Git branch.
 - Configurable shortcuts.
 - Horizontal and vertical panes with independent sessions.

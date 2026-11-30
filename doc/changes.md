@@ -3,6 +3,17 @@
 Changes of the terminal. The SDK has its own list in
 [sdk/CHANGES.md](../sdk/CHANGES.md).
 
+## 0.16.1 (2026-11-30)
+
+New:
+
+- **Keys and mouse in the list of matches.** Up and Down go through the
+  matches like Shift+TAB and TAB, Page Up and Page Down move by eight, the
+  mouse wheel moves by one, a click on a row takes that match. Enter takes
+  the match and closes the list once you have moved in it with the arrows
+  or the wheel; after TAB alone it runs the line, as before. Esc closes
+  the list and puts back the word as you had typed it.
+
 ## 0.16.0 (2026-11-30)
 
 New:

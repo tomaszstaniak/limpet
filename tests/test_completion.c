@@ -101,5 +101,10 @@ int main(void)
     assert(completion_apply(&c,&e,0) && completion_shown(&c)==1);
     assert(completion_apply(&c,&e,1) && completion_shown(&c)==0);
     assert(completion_apply(&c,&e,1) && completion_shown(&c)==4);
+    /* A match picked by its index, as the arrow keys and the mouse do. */
+    assert(completion_pick(&c,&e,2) && completion_shown(&c)==2 && !strcmp(e.text,"tool remove "));
+    assert(completion_pick(&c,&e,0) && !strcmp(e.text,"tool add "));
+    assert(!completion_pick(&c,&e,5) && completion_shown(&c)==0);
+    assert(completion_apply(&c,&e,0) && completion_shown(&c)==1);
     puts("completion: PASS"); return 0;
 }

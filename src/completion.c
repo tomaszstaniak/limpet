@@ -131,6 +131,15 @@ int completion_apply(XCompletion *c,XLineEditor *e,int reverse)
     c->next=index+1; c->applied=1;
     return 1;
 }
+int completion_pick(XCompletion *c,XLineEditor *e,size_t index)
+{
+    size_t next=c->next;
+    if(index>=c->count) return 0;
+    c->next=index;
+    if(completion_apply(c,e,0)) return 1;
+    c->next=next;
+    return 0;
+}
 int completion_current(const XCompletion *c,const XLineEditor *e)
 {
     /* A single match that has been put in is finished: the next TAB

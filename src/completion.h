@@ -26,6 +26,8 @@ int completion_add_word(XCompletion *, const char *word);
 int completion_add_word_note(XCompletion *, const char *word, const char *note, size_t length);
 /* The match the last TAB put in: its index, or XCOMP_MAX before the first. */
 size_t completion_shown(const XCompletion *);
+/* Puts the match with this index in, as a TAB that arrived at it would. */
+int completion_pick(XCompletion *, XLineEditor *, size_t index);
 int completion_apply(XCompletion *, XLineEditor *, int reverse);
 /* Whether the next TAB continues this transaction. Not after its only
  * match was applied: the next TAB then starts at the following word. */

@@ -35,9 +35,21 @@ line (over it when there is no room below). It shows eight matches at a
 time and moves along as you go through them; the one that is in the line
 is marked. Beside an option or a subcommand the list says what it does,
 where the command's definition has a description. The title bar shows how
-many matches there are and the description of the current one. The list is
-not part of the terminal's text: it goes away with the next key that is not
-TAB, and what it covered is there again.
+many matches there are and the description of the current one.
+
+| In the list | Does |
+| --- | --- |
+| TAB, Shift+TAB | next match, the one before |
+| Down, Up | the same |
+| Page Down, Page Up | eight matches on, eight back |
+| the mouse wheel | next match, the one before |
+| a click on a row | takes that match and closes the list |
+| Enter | after the arrow keys or the wheel: takes the match and closes the list. After TAB alone: runs the line, as it always did |
+| Esc | closes the list and puts back what you had typed |
+| any other key | closes the list and does its own job: type on, and the match stays |
+
+The list is not part of the terminal's text: when it closes, what it
+covered is there again.
 
 ![The list of matches after eza -- and TAB: options with their descriptions](screenshots/completion-list.png)
 
@@ -262,8 +274,6 @@ definition; such values become `<value>`.
   command is only run by `LimpetLearn`, when you ask.
 - The keywords of AmigaDOS commands have no descriptions: a template
   holds none.
-- The list of matches is moved through with TAB and Shift+TAB only, not
-  with the arrow keys or the mouse.
 - Keywords are offered in the form the template has (`TO`), also when you
   typed lower case.
 - A positional argument is recognised by counting the words before it. A

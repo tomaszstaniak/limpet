@@ -23,6 +23,15 @@ Author: Tomasz Staniak, https://tomaszstaniak.com
 Project: https://github.com/tomaszstaniak/limpet
 
 
+New in 0.16.1
+-------------
+
+The list of TAB matches takes the arrow keys and the mouse: Up and Down
+move by one, Page Up and Page Down by eight, the wheel by one, a click
+takes a match. Enter takes the match once you have moved with the arrows
+or the wheel (after TAB alone it runs the line, as before). Esc closes
+the list and puts back what you had typed.
+
 New in 0.16.0
 -------------
 
@@ -30,7 +39,7 @@ TAB shows its matches. With more than one match a list opens under the
 command line, eight at a time, the current one marked. Beside an option
 or a subcommand the list says what it does, where the command's
 definition has a description; the title bar shows the same for the
-current match. The list goes away with the next key that is not TAB.
+current match. The list closes when you type on.
 
 "apkg " and TAB lists apkg's commands with what each does. The packages
 eza 0.23.5 revision 4 and Fastfetch 2.70.0 revision 7 bring descriptions

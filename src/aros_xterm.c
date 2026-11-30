@@ -434,6 +434,37 @@ static void completion_report(void)
         completion.limited?" (limited)":"",note[0]?": ":"",note);
     clip_status=completion_status;
 }
+/* The list of matches is on the screen (match_list_place draws it under
+   the same conditions). */
+static int completion_listing(void)
+{
+    return editor_ready() && completion_active && completion.count>1 &&
+        completion_current(&completion,&command_editor) && completion_shown(&completion)<completion.count;
+}
+/* Set once the list was moved in with the arrow keys or the wheel: Enter
+   then takes the match and closes the list instead of running the line,
+   as in the menus of other shells. After TAB alone, Enter runs the line. */
+static int completion_entered;
+/* The word as it was typed before the first TAB, for Esc. */
+static char completion_typed[XLINE_CAPACITY];
+static size_t completion_typed_length;
+static void completion_go(size_t index)
+{
+    if(completion_pick(&completion,&command_editor,index)) {
+        completion_entered=1; completion_report(); editor_sync();
+    }
+}
+static void completion_close(void) { completion_active=0; completion_entered=0; }
+/* Esc: the typed word comes back and the list goes. */
+static void completion_cancel(void)
+{
+    command_editor.anchor=completion.start; command_editor.cursor=completion.end;
+    command_editor.selecting=1;
+    if(completion_typed_length) line_editor_insert(&command_editor,completion_typed,completion_typed_length);
+    else line_editor_action(&command_editor,XLINE_BACKSPACE);
+    command_editor.selecting=0; command_editor.anchor=command_editor.cursor;
+    completion_close(); clip_status="TAB: cancelled"; editor_sync();
+}
 static int editor_key(UWORD code,UWORD qualifiers)
 {
     XLineAction action;
@@ -452,6 +483,24 @@ static int editor_key(UWORD code,UWORD qualifiers)
         }
     }
     if(qualifiers&(IEQUALIFIER_CONTROL|IEQUALIFIER_LALT|IEQUALIFIER_RALT|IEQUALIFIER_RCOMMAND)) return 0;
+    /* In the list of matches: the arrow keys and Page Up/Down move, Enter
+       takes the match once the list was moved in, Esc gives the typed
+       word back. Any other key closes the list and does its own job. */
+    if(!shift && completion_listing()) {
+        size_t at=completion_shown(&completion),n=completion.count;
+        switch(code) {
+        case RAWKEY_UP: completion_go((at+n-1)%n); return 1;
+        case RAWKEY_DOWN: completion_go((at+1)%n); return 1;
+        case RAWKEY_PAGEUP: completion_go(at>=MATCH_ROWS?at-MATCH_ROWS:0); return 1;
+        case RAWKEY_PAGEDOWN: completion_go(at+MATCH_ROWS<n?at+MATCH_ROWS:n-1); return 1;
+        case RAWKEY_ESCAPE: completion_cancel(); return 1;
+        case RAWKEY_RETURN: case RAWKEY_KP_ENTER:
+            if(completion_entered) { completion_close(); return 1; }
+            break;
+        default: break;
+        }
+    }
+    if(code!=RAWKEY_TAB) completion_entered=0;
     if(code==RAWKEY_TAB) {
         if(paste.length || clip_job.task_id) {
             clip_status="TAB unavailable during clipboard operation"; return 1;
@@ -463,6 +512,9 @@ static int editor_key(UWORD code,UWORD qualifiers)
             if(!completion_prepare(&completion,&command_editor)) {
                 clip_status="TAB: move to token end and clear selection"; return 1;
             }
+            completion_entered=0;
+            completion_typed_length=completion.end-completion.start;
+            memcpy(completion_typed,command_editor.text+completion.start,completion_typed_length);
 #ifdef XTERM_PROCESS_PORT_CLIENTS
             /* The Shell stays in its unreplied Read until the job ends, since
              * editor_ready() is false meanwhile. Result: completion_finished. */
@@ -1899,6 +1951,18 @@ static int mouse_cell(struct Window *window,WORD x,WORD y,unsigned *row,unsigned
     return selection_hit(display_screen(),&grid,x,y,clamp,row,col);
 }
 
+/* A click on a row of the list of matches takes that match. */
+static int match_list_click(struct Window *window,WORD x,WORD y)
+{
+    unsigned row,col;
+    if(!match_list.shown || !completion_listing() || !mouse_cell(window,x,y,&row,&col,0)) return 0;
+    if(row<match_list.row || row>=match_list.row+match_list.rows ||
+       col<match_list.col || col>=match_list.col+match_list.width) return 0;
+    completion_go(match_list.first+(row-match_list.row));
+    completion_close();
+    return 1;
+}
+
 static void link_action(int action,const char *url)
 {
     size_t raw_length;
@@ -3119,6 +3183,9 @@ int main(int argc,char **argv)
                 int captured=button<3 && (mouse_buttons&(1u<<button));
                 int ctrl=(mouse_qualifiers&IEQUALIFIER_CONTROL)!=0;
                 int shift=(mouse_qualifiers&(IEQUALIFIER_LSHIFT|IEQUALIFIER_RSHIFT))!=0;
+                if(event==IDCMP_MOUSEBUTTONS && code==SELECTDOWN && match_list_click(window,mx,my)) {
+                    dirty=1; continue;
+                }
                 /* A release outside the inactive window may never arrive. */
                 if(event==IDCMP_MOUSEBUTTONS && code==SELECTDOWN)
                     link_gesture_new_press(&link_gesture);
@@ -3254,6 +3321,13 @@ int main(int argc,char **argv)
                 if((code==RAWKEY_PAGEUP || code==RAWKEY_PAGEDOWN) &&
                    (q&(IEQUALIFIER_LSHIFT|IEQUALIFIER_RSHIFT))) {
                     screen_scroll_view(&screen,code==RAWKEY_PAGEUP?(int)screen.rows-1:1-(int)screen.rows);
+                    dirty=1; continue;
+                }
+                /* The wheel moves in the list of matches while it is open. */
+                if((code==RAWKEY_NM_WHEEL_UP || code==RAWKEY_NM_WHEEL_DOWN) && match_list.shown &&
+                   !keyboard.count && completion_listing()) {
+                    size_t at=completion_shown(&completion),n=completion.count;
+                    completion_go(code==RAWKEY_NM_WHEEL_UP?(at+n-1)%n:(at+1)%n);
                     dirty=1; continue;
                 }
                 if(code==RAWKEY_NM_WHEEL_UP || code==RAWKEY_NM_WHEEL_DOWN) {

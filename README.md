@@ -23,7 +23,7 @@ Image: NASA, ESA, CSA, STScI.
 
 ## Download
 
-- [Limpet 0.16.0](https://github.com/tomaszstaniak/limpet/releases/tag/v0.16.0)
+- [Limpet 0.16.1](https://github.com/tomaszstaniak/limpet/releases/tag/v0.16.1)
   for AROS ABIv11, x86_64 (AROS One and similar), for mainline AROS,
   x86_64, and a test build for AROS on the Raspberry Pi (AArch64). The
   mainline and Pi archives need a nightly build of 2026-11-24 or later. The
@@ -116,13 +116,13 @@ Each system has its own archive on the
 
 | System | Archive | apkg |
 | --- | --- | --- |
-| AROS One and other ABIv11 systems, x86_64 | `Limpet-0.16.0-aros-x86_64-abiv11-pc.zip` | `apkg install limpet` |
-| mainline AROS (ABIv1), x86_64 | `Limpet-0.16.0-aros-x86_64-abiv1-pc.zip` (nightly 2026-11-24 or later) | `apkg install limpet` |
-| AROS on the Raspberry Pi (ABIv1, AArch64), test build | `Limpet-0.16.0-aros-aarch64-abiv1-raspi.zip` (nightly 2026-11-24 or later) | `apkg install limpet` |
+| AROS One and other ABIv11 systems, x86_64 | `Limpet-0.16.1-aros-x86_64-abiv11-pc.zip` | `apkg install limpet` |
+| mainline AROS (ABIv1), x86_64 | `Limpet-0.16.1-aros-x86_64-abiv1-pc.zip` (nightly 2026-11-24 or later) | `apkg install limpet` |
+| AROS on the Raspberry Pi (ABIv1, AArch64), test build | `Limpet-0.16.1-aros-aarch64-abiv1-raspi.zip` (nightly 2026-11-24 or later) | `apkg install limpet` |
 
 By hand on AROS One:
 
-    UnZip Limpet-0.16.0-aros-x86_64-abiv11-pc.zip -d SYS:Utilities
+    UnZip Limpet-0.16.1-aros-x86_64-abiv11-pc.zip -d SYS:Utilities
 
 Mainline AROS and the Pi system do not come with UnZip. Unpack the archive
 on another computer (or with an UnZip you installed) and copy the `Limpet`
