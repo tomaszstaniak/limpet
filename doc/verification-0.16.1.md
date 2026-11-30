@@ -25,6 +25,20 @@ QEMU and the released archives, with eza 0.23.5 revision 4.
 | A click beside the list starts a text selection, as before | pass | not run | not run |
 | Files: `Dir `, TAB, Down, Down, Up | not run | pass | not run |
 
+## Upgrade through apkg
+
+After the catalogue update, with apkg 0.8.6 and a package root in `RAM:`
+on mainline x86_64, nightly 2026-11-24: limpet 0.16.0 was installed from
+the catalogue as it was before this release, with `prompt=colour` in
+`ENVARC:Limpet/Shell.conf`. After `apkg update`, `apkg upgrade limpet`
+installed 0.16.1; `apkg verify limpet` passed (43 files as installed); the
+settings file was kept and the coloured prompt came up in the installed
+Limpet, where `apkg `, TAB, Down, Down stood on the third command. The
+package was removed again.
+
+Not run through apkg for this release: AROS One 1.3 and the Raspberry Pi,
+where 0.16.0 was installed through apkg earlier the same day.
+
 ## Not checked
 
 - Page Up and the wheel upwards (the same code as the other direction).
