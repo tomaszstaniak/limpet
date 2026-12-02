@@ -49,9 +49,21 @@ a C program built with the SDK of 2026-12-02 got `C.UTF-8` from
 `setlocale(LC_ALL, "")` in Limpet and wrote UTF-8; a `LANG` set
 globally before Limpet started (`C.ISO-8859-2`) was kept.
 
+## Upgrade through apkg
+
+After the catalogue update, with apkg 0.8.6 and a package root in `RAM:`
+on mainline x86_64, nightly 2026-12-01: limpet 0.16.1 was installed from
+the catalogue as it was before this release, with `prompt=colour` in
+`ENVARC:Limpet/Shell.conf`. After `apkg update`, `apkg upgrade limpet`
+installed 0.16.2; `apkg verify limpet` passed (43 files as installed); the
+settings file was kept, the coloured prompt came up in the installed
+Limpet and its Shell had `LANG` set to `C.UTF-8`. The package was removed
+again.
+
+Not run through apkg for this release: AROS One 1.3 and the Raspberry Pi.
+
 ## Not checked
 
-- Upgrade through apkg (checked after the catalogue update, below).
 - The Preferences program, the LIMPET: handler and the SSH programs, which
   did not change in a way these checks would show.
 - A real Raspberry Pi.
