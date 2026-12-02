@@ -2804,6 +2804,7 @@ int main(int argc,char **argv)
         return RETURN_FAIL;
     }
     output_search.open=0;
+    screen_set_byte_table(aros_output_charset()); /* CHARSET may have changed */
     screen_init(&screen, cells, MAX_ROWS * MAX_COLUMNS, 24, 80);
     reset_links();
     if(!handler_mode) replay();
@@ -2942,6 +2943,7 @@ int main(int argc,char **argv)
         {
             echo_mode=2;
             output_search.open=0;
+            screen_set_byte_table(aros_output_charset()); /* CHARSET may have changed */
             screen_init(&screen,cells,MAX_ROWS*MAX_COLUMNS,screen.rows,screen.columns);
             screen.amiga_pens=!pty_mode;
             reset_links();
@@ -3421,6 +3423,7 @@ int main(int argc,char **argv)
                     line_editor_attach_history(&command_editor,command_ring,command_ring_size);
                     selection.active=selection.dragging=0;
                     output_search.open=0;
+                    screen_set_byte_table(aros_output_charset()); /* CHARSET may have changed */
                     screen_init(&screen,cells,MAX_ROWS*MAX_COLUMNS,screen.rows,screen.columns);
                     screen.amiga_pens=!pty_mode;
                     reset_links();
@@ -3444,6 +3447,7 @@ int main(int argc,char **argv)
                     program_title_clear(&program_title); memset(&foreground,0,sizeof foreground);
                     echo_mode=1; echo_session_init(&echo);
                     output_search.open=0;
+                    screen_set_byte_table(aros_output_charset()); /* CHARSET may have changed */
                     screen_init(&screen,cells,MAX_ROWS*MAX_COLUMNS,screen.rows,screen.columns);
                     reset_links();
                     screen_attach_history(&screen,history,history_cells);

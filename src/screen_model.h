@@ -35,6 +35,13 @@ typedef struct XTermScreen {
     unsigned parser, discard, wrap_pending;
     uint32_t utf8_value;
     unsigned utf8_remaining, utf8_low, utf8_high;
+    /* The bytes of an unfinished UTF-8 sequence, kept for byte_table. */
+    unsigned char utf8_raw[4];
+    unsigned utf8_raw_length;
+    /* Text that is not UTF-8 (an 8-bit program's output): bytes 0x80-0xFF
+     * as code points, [byte - 0x80], 0 for none. NULL: U+FFFD for each.
+     * screen_init takes the table of screen_set_byte_table. */
+    const unsigned short *byte_table;
     size_t cluster_cell;
     uint32_t cluster_previous;
     int32_t cluster_state;
@@ -162,6 +169,8 @@ typedef struct XTermScreen {
  * actions"). Sent outside any APC string. */
 enum { XSCREEN_APC_BEGIN, XSCREEN_APC_DATA, XSCREEN_APC_END, XSCREEN_APC_ABORT, XSCREEN_APC_ERASE };
 int screen_init(XTermScreen *, XTermCell *, size_t, unsigned, unsigned);
+/* The byte_table screen_init gives the screens it sets up from now on. */
+void screen_set_byte_table(const unsigned short *table);
 /* Buttons 0..2, wheel 64/65, button-motion 32..34 in mode 1002;
  * coordinates zero-based; modifiers VT bits 4/8/16.
  * Returns zero for disabled/invalid/unrepresentable events or a small buffer. */

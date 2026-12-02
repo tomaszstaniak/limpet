@@ -18,4 +18,8 @@ int aros_input_capture(ArosRawKey *key, const struct IntuiMessage *message);
 #define AROS_INPUT_MAX_BYTES 511
 size_t aros_input_encode(const ArosRawKey *key, unsigned char *output,
                          size_t capacity);
+/* The system's 8-bit character set as code points of the bytes 0x80-0xFF,
+ * for output that is not UTF-8: the set ENV:CHARSET names (through
+ * codesets.library), else Latin-1. Reads the variable again on each call. */
+const unsigned short *aros_output_charset(void);
 #endif

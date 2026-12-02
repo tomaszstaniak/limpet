@@ -63,12 +63,20 @@ void screen_set_colours(XTermScreen *s,const uint32_t ansi[16],uint32_t foregrou
     if(was_known && s->colour_scheme_report && was_dark!=dark_background(s)) scheme_report(s);
 }
 
+static const unsigned short *default_byte_table;
+
+void screen_set_byte_table(const unsigned short *table)
+{
+    default_byte_table = table;
+}
+
 int screen_init(XTermScreen *s, XTermCell *cells, size_t count,
                 unsigned rows, unsigned columns)
 {
     if (!s || !cells || !rows || !columns || rows > count / columns)
         return -1;
     memset(s, 0, sizeof *s);
+    s->byte_table = default_byte_table;
     s->cells = cells; s->capacity = count;
     s->rows = rows; s->columns = columns; s->style = blank;
     s->scroll_bottom = rows - 1;
@@ -1000,6 +1008,15 @@ size_t screen_bulk_length(const XTermScreen *s, const unsigned char *bytes, size
     return n;
 }
 
+/* A byte of 0x80 and up that is not part of UTF-8: the byte table's
+ * character, or U+FFFD. A C1 control from the table shows as U+FFFD too,
+ * as the byte did before; put_scalar would drop it unseen. */
+static void put_byte(XTermScreen *s, unsigned char ch)
+{
+    unsigned u = s->byte_table && ch >= 0x80 ? s->byte_table[ch - 0x80] : 0;
+    put_scalar(s, u >= 0xa0 ? u : 0xfffd);
+}
+
 void screen_write(XTermScreen *s, const unsigned char *bytes, size_t count)
 {
     size_t i;
@@ -1019,14 +1036,20 @@ void screen_write(XTermScreen *s, const unsigned char *bytes, size_t count)
             if (ch >= s->utf8_low && ch <= s->utf8_high) {
                 s->utf8_value = (s->utf8_value << 6) | (ch & 0x3f);
                 s->utf8_low = 0x80; s->utf8_high = 0xbf;
+                if (s->utf8_raw_length < sizeof s->utf8_raw) s->utf8_raw[s->utf8_raw_length++] = ch;
                 ++s->visible_bytes;
                 if (!--s->utf8_remaining) put_scalar(s, s->utf8_value);
                 continue;
             }
             /* Replace the incomplete prefix, then process this byte again:
-             * an ASCII control or new leading byte must not be swallowed. */
+             * an ASCII control or new leading byte must not be swallowed.
+             * With a byte table the prefix was 8-bit text: each of its bytes
+             * is a character of its own. */
             s->utf8_remaining = 0;
-            put_scalar(s, 0xfffd);
+            if (s->byte_table) {
+                unsigned k;
+                for (k = 0; k < s->utf8_raw_length; ++k) put_byte(s, s->utf8_raw[k]);
+            } else put_scalar(s, 0xfffd);
         }
         /* CAN/SUB abort any pending escape/control string without dispatching
          * its partial payload. Preserve already committed style/link state. */
@@ -1150,7 +1173,8 @@ void screen_write(XTermScreen *s, const unsigned char *bytes, size_t count)
             s->utf8_value = ch & (ch < 0xe0 ? 0x1f : ch < 0xf0 ? 0x0f : 0x07);
             s->utf8_low = ch == 0xe0 ? 0xa0 : ch == 0xf0 ? 0x90 : 0x80;
             s->utf8_high = ch == 0xed ? 0x9f : ch == 0xf4 ? 0x8f : 0xbf;
-        } else if (ch >= 0x80) put_scalar(s, 0xfffd);
+            s->utf8_raw[0] = ch; s->utf8_raw_length = 1;
+        } else if (ch >= 0x80) put_byte(s, ch);
     }
 }
 

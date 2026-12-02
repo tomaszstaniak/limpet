@@ -3,6 +3,24 @@
 Changes of the terminal. The SDK has its own list in
 [sdk/CHANGES.md](../sdk/CHANGES.md).
 
+## 0.16.2 (2026-12-02)
+
+Fixed:
+
+- **Letters from 8-bit programs.** List, Dir, Echo and C programs that
+  follow the system language write letters in the system's 8-bit character
+  set; Limpet showed replacement marks for them. Text that is not UTF-8 is
+  now read in the character set chosen in the Locale preferences
+  (`ENV:CHARSET`), or as Latin-1 when none is set. UTF-8 is shown as
+  before. Known issue: 8-bit text that also reads as UTF-8 (rare: an
+  accented capital letter followed by certain signs) shows as another
+  character.
+- **UTF-8 for C programs.** A Shell in Limpet sets `LANG` to `C.UTF-8`
+  unless `LC_ALL`, `LC_CTYPE` or `LANG` is set already. Since the mainline
+  C library of 2026-12-02, a program that calls `setlocale(LC_ALL, "")`
+  without `LANG` gets the system's 8-bit set; programs built with that
+  library's SDK read `LANG` and write UTF-8 in Limpet.
+
 ## 0.16.1 (2026-11-30)
 
 New:

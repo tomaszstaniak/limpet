@@ -16,6 +16,18 @@
 int aros_session_test_fail_shell_launch;
 #endif
 
+/* Does the user already name a locale for C programs? getenv() looks at
+ * local variables first, then global ones, so both count here. */
+static int locale_named(void)
+{
+    static const char *const names[]={"LC_ALL","LC_CTYPE","LANG"};
+    char value[2];
+    int i;
+    for(i=0;i<3;++i)
+        if(GetVar((CONST_STRPTR)names[i],(STRPTR)value,sizeof value,0)>0) return 1;
+    return 0;
+}
+
 static void worker(void)
 {
     ArosSession *s=(ArosSession *)FindTask(NULL)->tc_UserData;
@@ -28,6 +40,13 @@ static void worker(void)
      * process: the session's Shell copies it (NP_CopyVars), so does every
      * program the Shell starts, and nothing outside the window sees it. */
     SetVar((CONST_STRPTR)"COLORTERM",(CONST_STRPTR)"truecolor",-1,GVF_LOCAL_ONLY);
+    /* The window reads UTF-8. Since mainline's C runtime of 2026-12-01, a
+     * program that calls setlocale(LC_ALL, "") without LANG gets the
+     * system's 8-bit character set, which shows here as U+FFFD. LANG makes
+     * such programs write UTF-8, in the same way as COLORTERM above. A locale
+     * the user set is kept. */
+    if(!locale_named())
+        SetVar((CONST_STRPTR)"LANG",(CONST_STRPTR)"C.UTF-8",-1,GVF_LOCAL_ONLY);
 #ifdef XTERM_SESSION_TESTING
     if(s->shell && aros_session_test_fail_shell_launch) s->result=-1;
     else

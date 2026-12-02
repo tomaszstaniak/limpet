@@ -56,6 +56,17 @@ static const unsigned short *keyboard_charset(void)
     return charset_high;
 }
 
+const unsigned short *aros_output_charset(void)
+{
+    static unsigned short latin1[128];
+    const unsigned short *set = keyboard_charset();
+    int i;
+    if (set) return set;
+    if (!latin1[0])
+        for (i = 0; i < 128; ++i) latin1[i] = (unsigned short)(0x80 + i);
+    return latin1;
+}
+
 static const unsigned short *mapped_charset(const unsigned char *bytes, WORD n)
 {
     WORD i;

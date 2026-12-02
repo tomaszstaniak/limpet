@@ -23,6 +23,20 @@ Author: Tomasz Staniak, https://tomaszstaniak.com
 Project: https://github.com/tomaszstaniak/limpet
 
 
+New in 0.16.2
+-------------
+
+Programs that write letters in the system's 8-bit character set, such as
+List, Dir and Echo, or C programs that follow the system language, showed
+replacement marks in place of those letters. Limpet now reads such text in
+the character set chosen in the Locale preferences (ENV:CHARSET), or as
+Latin-1 when none is set. UTF-8 text shows as before. Known issue, please
+report: in rare cases 8-bit text that also reads as UTF-8 (an accented
+capital letter followed by certain signs) shows as another character.
+
+A Shell in Limpet sets LANG to C.UTF-8, unless LC_ALL, LC_CTYPE or LANG is
+set already, so C programs that take their locale from LANG write UTF-8.
+
 New in 0.16.1
 -------------
 

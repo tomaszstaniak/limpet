@@ -489,6 +489,51 @@ int main(void)
     assert(screen_cell(&s, 0, 0) == 0xfffd);
     assert(screen_cell(&s, 0, 1) == 0x105);
 
+    /* Output that is not UTF-8 is read through the byte table: the system's
+     * 8-bit set for programs that write it (List, Echo, an old setlocale). */
+    {
+        static unsigned short latin1[128], latin2[128];
+        unsigned i;
+        for (i = 0; i < 128; ++i) latin1[i] = latin2[i] = (unsigned short)(0x80 + i);
+        latin2[0xbf - 0x80] = 0x17c; latin2[0xb3 - 0x80] = 0x142;
+        latin2[0xe6 - 0x80] = 0x107; latin2[0xb1 - 0x80] = 0x105;
+
+        init(2, 16);
+        s.byte_table = latin1;
+        write_text("caf\xe9\r\n");
+        assert(screen_cell(&s, 0, 3) == 0xe9 && s.cursor_row == 1);
+
+        /* "zażółć" in ISO-8859-2: a lone continuation byte, a lead byte with
+         * one fitting continuation, then a lead byte the next byte ends. */
+        init(2, 16);
+        s.byte_table = latin2;
+        write_text("za\xbf\xf3\xb3\xe6");
+        assert(screen_cell(&s, 0, 2) == 0x17c && screen_cell(&s, 0, 3) == 0xf3 &&
+               screen_cell(&s, 0, 4) == 0x142 && s.cursor_column == 5);
+        write_text("x");
+        assert(screen_cell(&s, 0, 5) == 0x107 && screen_cell(&s, 0, 6) == 'x');
+
+        /* UTF-8 stays UTF-8; a C1 byte stays U+FFFD; an escape after a
+         * broken prefix still acts. */
+        init(2, 16);
+        s.byte_table = latin2;
+        write_text("\xc4\x85\x85\xb1\033[31mX");
+        assert(screen_cell(&s, 0, 0) == 0x105 && screen_cell(&s, 0, 1) == 0xfffd &&
+               screen_cell(&s, 0, 2) == 0x105);
+        assert(screen_view_cell(&s, 0, 3).ch == 'X' && screen_view_cell(&s, 0, 3).fg == 1);
+
+        /* screen_init hands out the table screen_set_byte_table names. */
+        screen_set_byte_table(latin1);
+        init(2, 8);
+        assert(s.byte_table == latin1);
+        write_text("\xe9");
+        write_text(" ");
+        assert(screen_cell(&s, 0, 0) == 0xe9);
+        screen_set_byte_table(NULL);
+        init(2, 8);
+        assert(!s.byte_table);
+    }
+
     /* A multibyte glyph occupies the last column once, including after resize. */
     init(2, 2);
     assert(screen_attach_history(&s, history, 4) == 0);
