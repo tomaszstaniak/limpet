@@ -208,6 +208,8 @@ build/aros-xterm-pty-diag: $(OUT) $(PTY_FRONT_SRC) src/aros_pty_frontend.h src/p
 	$(AROS_GCC) $(CFLAGS) -DXTERM_PTY_FRONTEND -DXTERM_PTY_DIAG -o $@ src/aros_xterm.c $(WINDOW_SRC) $(HYPERLINK_GUI_SRC) $(THEME_SRC) $(KITTY_SRC) src/aros_font.c $(CLUSTER_SRC) src/screen_model.c src/hyperlink.c $(UNICODE_SRC) $(INPUT_SRC) $(EDITOR_SRC) src/aros_drop.c $(COMPLETION_SRC) src/aros_input.c $(CLIP_GUI_SRC) $(SESSION_SRC) $(PTY_FRONT_SRC) build/harfbuzz-aros.o $(LDFLAGS) -lfreetype2 -lstdc++ -lcybergraphics -lm
 build/test_aros_pty_frontend: tests/test_aros_pty_frontend.c $(PTY_FRONT_SRC) src/session_queue.c src/aros_break.c Makefile build/native-config.json
 	$(AROS_GCC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
+build/test_aros_pty_two_sessions: tests/test_aros_pty_two_sessions.c $(PTY_FRONT_SRC) src/session_queue.c src/aros_break.c Makefile build/native-config.json
+	$(AROS_GCC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
 build/tty_pty_frontend_peer: tests/tty_fd_session.c Makefile build/native-config.json
 	$(AROS_GCC) $(CFLAGS) -DTEST_LIBC_NONBLOCK -DTEST_LIBC_GEOMETRY -DTEST_GEOMETRY_CELLS_ONLY $< $(LDFLAGS) -o $@
 build/tty_pty_gui_peer: tests/tty_pty_gui_peer.c Makefile build/native-config.json

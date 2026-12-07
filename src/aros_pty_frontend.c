@@ -15,16 +15,22 @@
 #define PTY_DIAG_LOG "RAM:pty-diag.txt"
 #endif
 
-static ArosTtyPackets endpoint;
-static ArosSession *owner;
-static struct FileHandle *master,*slave;
-static struct MsgPort *local_reply;
-static struct DosPacket *local_packet;
-static BPTR segment;
-static int initialized;
-static int shell_mode;
-static ArosTtySignal break_route;
-static struct Task *break_target;
+/* One PTY per session: a program may run several sessions, each from its
+   own process (the owner), at the same time. */
+struct ArosPtyFrontend {
+    ArosTtyPackets endpoint;
+    struct FileHandle *master,*slave;
+    struct MsgPort *local_reply;
+    struct DosPacket *local_packet;
+    BPTR segment;
+    int initialized;
+    int shell_mode;
+    ArosTtySignal break_route;
+    struct Task *break_target;
+    int break_enabled;
+    unsigned break_flags,break_intr;
+    TtyHandle input_handle;
+};
 
 /* ACTION_CHANGE_SIGNAL: who gets SIGBREAKF_CTRL_C when Ctrl-C is typed.
    The break gate may only bind a task known to be alive until it is bound
@@ -35,74 +41,71 @@ static struct Task *break_target;
    refused rather than trusted as a cached pointer. Binding clears ISIG in
    the PTY configuration, so the flags in force before are put back; the
    first binding turns on ISIG with Ctrl-C as the interrupt character. */
-static int break_enabled;
-static unsigned break_flags,break_intr;
 
 /* Closing a route clears ISIG/NOFLSH and intr in the PTY configuration
    (aros_tty_signal.c), so they are saved first and put back when the route
    is reopened for the next target: a raw-mode program keeps them off. */
-static void break_route_close(void)
+static void break_route_close(ArosPtyFrontend *f)
 {
-    if(!break_target) return;
-    break_flags=endpoint.service.pair.config.local_flags&(TTY_ISIG|TTY_NOFLSH);
-    break_intr=endpoint.service.pair.config.intr;
-    aros_tty_signal_close(&break_route);break_target=NULL;
+    if(!f->break_target) return;
+    f->break_flags=f->endpoint.service.pair.config.local_flags&(TTY_ISIG|TTY_NOFLSH);
+    f->break_intr=f->endpoint.service.pair.config.intr;
+    aros_tty_signal_close(&f->break_route);f->break_target=NULL;
 }
-static TtyStatus break_route_open(struct Task *target)
+static TtyStatus break_route_open(ArosPtyFrontend *f,struct Task *target)
 {
-    TtyConfig c;TtyStatus status=aros_tty_signal_open(&break_route,&endpoint.service,target);
+    TtyConfig c;TtyStatus status=aros_tty_signal_open(&f->break_route,&f->endpoint.service,target);
     if(status!=TTY_OK) return status;
-    break_target=target;
-    c=endpoint.service.pair.config;
-    c.local_flags=(c.local_flags&~(TTY_ISIG|TTY_NOFLSH))|break_flags;c.intr=break_intr;
-    return tty_pair_configure(&endpoint.service.pair,&c);
+    f->break_target=target;
+    c=f->endpoint.service.pair.config;
+    c.local_flags=(c.local_flags&~(TTY_ISIG|TTY_NOFLSH))|f->break_flags;c.intr=f->break_intr;
+    return tty_pair_configure(&f->endpoint.service.pair,&c);
 }
-static TtyHandle input_handle;
-static TtyStatus change_signal_decide(struct Task *sender,struct Task *target,struct Task **old,TtyHandle handle);
+static TtyStatus change_signal_decide(ArosPtyFrontend *f,struct Task *sender,struct Task *target,struct Task **old,TtyHandle handle);
 static TtyStatus change_signal(void *context,struct Task *sender,struct Task *target,struct Task **old,TtyHandle handle)
 {
+    ArosPtyFrontend *f=context;
     TtyStatus status;
 #ifdef XTERM_PTY_DIAG
-    struct Task *before=break_target;
+    struct Task *before=f->break_target;
 #endif
-    (void)context;
-    status=change_signal_decide(sender,target,old,handle);
+    status=change_signal_decide(f,sender,target,old,handle);
 #ifdef XTERM_PTY_DIAG
     {
         char line[200];
         snprintf(line,sizeof line,"break %s handle=%lu sender=%p(%s) target=%p %p->%p status=%d\n",
                  handle?"explicit":"read",(unsigned long)handle,(void *)sender,
                  sender&&sender->tc_Node.ln_Name?sender->tc_Node.ln_Name:"?",(void *)target,
-                 (void *)before,(void *)break_target,(int)status);
+                 (void *)before,(void *)f->break_target,(int)status);
         pty_fh_diag_write(PTY_DIAG_LOG,line);
     }
 #endif
     return status;
 }
-static TtyStatus change_signal_decide(struct Task *sender,struct Task *target,struct Task **old,TtyHandle handle)
+static TtyStatus change_signal_decide(ArosPtyFrontend *f,struct Task *sender,struct Task *target,struct Task **old,TtyHandle handle)
 {
     int follow=!handle;
     /* The gate forgets a task that has exited; so do we, or a new task at
        the same address would look bound while nothing is. */
-    if(break_target && !aros_break_ready(&break_route.gate)) break_route_close();
-    *old=break_target;
+    if(f->break_target && !aros_break_ready(&f->break_route.gate)) break_route_close(f);
+    *old=f->break_target;
     /* The implicit READ/WRITE move needs a route that an explicit
        ACTION_CHANGE_SIGNAL established (the Shell's CliInit does). Without
        one, e.g. in --command mode, a raw-mode program's read must not turn
        ISIG on. */
-    if(follow && !break_enabled) return TTY_OK;
+    if(follow && !f->break_enabled) return TTY_OK;
     /* An explicit request counts only for the session's input handle: the
        Shell's CliInit and a synchronous SystemTagList name it. A Run job's
        CliInit sends it for its duplicated output and error, and must not
        take Ctrl-C from the foreground command (2026-09-28). */
-    if(!follow && handle!=input_handle) return TTY_OK;
-    if(!target || target==break_target) return TTY_OK;
+    if(!follow && handle!=f->input_handle) return TTY_OK;
+    if(!target || target==f->break_target) return TTY_OK;
     /* Another task only from the current target; never a remembered or
        returned pointer (SystemTagList sends the old target back later). */
-    if(target!=sender && (!break_target || sender!=break_target)) return TTY_INVALID;
-    if(!break_enabled) { break_flags=TTY_ISIG;break_intr=3+1;break_enabled=1; }
-    break_route_close();
-    return break_route_open(target);
+    if(target!=sender && (!f->break_target || sender!=f->break_target)) return TTY_INVALID;
+    if(!f->break_enabled) { f->break_flags=TTY_ISIG;f->break_intr=3+1;f->break_enabled=1; }
+    break_route_close(f);
+    return break_route_open(f,target);
 }
 
 /* Start an AROS Shell on this child's PTY handles the way NewShell does:
@@ -157,8 +160,8 @@ static void child_entry(void)
     pty_fh_diag(PTY_DIAG_LOG,"before-run out",Output());
     pty_fh_diag(PTY_DIAG_LOG,"before-run err",ErrorOutput());
 #endif
-    if(shell_mode) { s->result=run_shell();return; }
-    s->result=RunCommand(segment,262144,(STRPTR)"\n",1);
+    if(s->pty->shell_mode) { s->result=run_shell();return; }
+    s->result=RunCommand(s->pty->segment,262144,(STRPTR)"\n",1);
 #ifdef XTERM_PTY_DIAG
     pty_fh_diag(PTY_DIAG_LOG,"after-run out",Output());
     pty_fh_diag(PTY_DIAG_LOG,"after-run err",ErrorOutput());
@@ -187,37 +190,39 @@ static void child_entry(void)
     (void)out_ok;(void)err_ok;
 }
 /* Owner-local Close: normal Close would synchronously wait on our own port. */
-static void close_local(struct FileHandle **handle)
+static void close_local(ArosPtyFrontend *f,struct FileHandle **handle)
 {
     if(!*handle) return;
-    local_packet->dp_Type=ACTION_END;local_packet->dp_Arg1=(*handle)->fh_Arg1;
-    SendPkt(local_packet,(*handle)->fh_Type,local_reply);
-    aros_tty_packets_poll(&endpoint);
-    WaitPort(local_reply);GetMsg(local_reply);
+    f->local_packet->dp_Type=ACTION_END;f->local_packet->dp_Arg1=(*handle)->fh_Arg1;
+    SendPkt(f->local_packet,(*handle)->fh_Type,f->local_reply);
+    aros_tty_packets_poll(&f->endpoint);
+    WaitPort(f->local_reply);GetMsg(f->local_reply);
     FreeDosObject(DOS_FILEHANDLE,*handle);*handle=NULL;
 }
 int aros_pty_active(const ArosSession *s)
-{ return owner==s && s->task_id!=0; }
+{ return s->pty && s->task_id!=0; }
 ULONG aros_pty_signals(const ArosSession *s)
 {
-    if(owner!=s || !initialized) return 0;
-    return (1UL<<endpoint.ports[0]->mp_SigBit)|(1UL<<endpoint.ports[1]->mp_SigBit)|
-           (1UL<<endpoint.timer_port->mp_SigBit);
+    const ArosPtyFrontend *f=s->pty;
+    if(!f || !f->initialized) return 0;
+    return (1UL<<f->endpoint.ports[0]->mp_SigBit)|(1UL<<f->endpoint.ports[1]->mp_SigBit)|
+           (1UL<<f->endpoint.timer_port->mp_SigBit);
 }
 static size_t receive_budget=8192;
 void aros_pty_set_receive_budget(size_t bytes) { receive_budget=bytes<1024?1024:bytes; }
 static void pump(ArosSession *s)
 {
+    ArosPtyFrontend *f=s->pty;
     unsigned char bytes[1024];TtyResult r;size_t n,budget=receive_budget;
-    if(!initialized) return;
-    aros_tty_packets_poll(&endpoint);
+    if(!f || !f->initialized) return;
+    aros_tty_packets_poll(&f->endpoint);
     if(!s->stopping && s->input.length) {
         n=XSESSION_CAPACITY-s->input.head;
         if(n>s->input.length) n=s->input.length;
-        r=tty_pair_write(&endpoint.service.pair,TTY_MASTER,s->input.bytes+s->input.head,n);
+        r=tty_pair_write(&f->endpoint.service.pair,TTY_MASTER,s->input.bytes+s->input.head,n);
         s->input.head=(s->input.head+r.count)%XSESSION_CAPACITY;s->input.length-=r.count;
     }
-    aros_tty_packets_poll(&endpoint);
+    aros_tty_packets_poll(&f->endpoint);
     /* Bounded work per GUI turn. Each read makes room in the 1 KiB PTY
        queue, and the poll after it lets a Write() blocked on that queue
        continue at once (nothing else will signal this task for it), so one
@@ -228,22 +233,23 @@ static void pump(ArosSession *s)
         n=XSESSION_CAPACITY-s->output.length;if(n>sizeof bytes) n=sizeof bytes;
         if(n>budget) n=budget;
         if(!n) break;
-        r=tty_pair_read(&endpoint.service.pair,TTY_MASTER,bytes,n);
+        r=tty_pair_read(&f->endpoint.service.pair,TTY_MASTER,bytes,n);
         if(!r.count) break;
         session_queue_write(&s->output,bytes,r.count);
         budget-=r.count;
-        aros_tty_packets_poll(&endpoint);
+        aros_tty_packets_poll(&f->endpoint);
     }
 }
 void aros_pty_poll(ArosSession *s)
 {
-    if(owner!=s || !initialized) return;
+    ArosPtyFrontend *f=s->pty;
+    if(!f || !f->initialized) return;
     if(s->columns && s->rows) {
         TtyGeometry g={TTY_PAIR_VERSION,s->rows,s->columns,s->pixel_width,s->pixel_height};
-        (void)tty_pair_set_geometry(&endpoint.service.pair,&g);
+        (void)tty_pair_set_geometry(&f->endpoint.service.pair,&g);
     }
-    endpoint.presentation_enabled=s->presentation_enabled;
-    endpoint.presentation_features=s->presentation_features;
+    f->endpoint.presentation_enabled=s->presentation_enabled;
+    f->endpoint.presentation_features=s->presentation_features;
     pump(s);
     if(s->task_id && ChildStatus(s->task_id)==CHILD_EXITED) {
         ChildFree(s->task_id);s->task_id=0;s->exited=1;s->eof=1;
@@ -259,12 +265,13 @@ size_t aros_pty_write(ArosSession *s,const unsigned char *bytes,size_t n)
 size_t aros_pty_read(ArosSession *s,unsigned char *bytes,size_t n)
 {
     size_t used=session_queue_read(&s->output,bytes,n);
-    if(owner==s) pump(s);
+    if(s->pty) pump(s);
     return used;
 }
 void aros_pty_stop(ArosSession *s)
 {
-    if(owner!=s) return;
+    ArosPtyFrontend *f=s->pty;
+    if(!f) return;
     s->stopping=s->eof=1;s->input.length=s->output.length=0;
     /* Hanging up (window closed, F5) breaks the foreground command, as a
        hangup does elsewhere; otherwise a long command would keep this
@@ -276,13 +283,13 @@ void aros_pty_stop(ArosSession *s)
         char line[120];
         /* Address only: break_target may name a task that has exited (the
            gate clears its own copy, not this one), so it is not dereferenced. */
-        snprintf(line,sizeof line,"hangup break target=%p\n",(void *)break_target);
+        snprintf(line,sizeof line,"hangup break target=%p\n",(void *)f->break_target);
         pty_fh_diag_write(PTY_DIAG_LOG,line);
     }
 #endif
-    if(break_target) aros_break_send(&break_route.gate);
-    aros_tty_signal_close(&break_route);break_target=NULL;break_enabled=0;input_handle=0;
-    if(initialized) aros_tty_packets_stop(&endpoint);
+    if(f->break_target) aros_break_send(&f->break_route.gate);
+    aros_tty_signal_close(&f->break_route);f->break_target=NULL;f->break_enabled=0;f->input_handle=0;
+    if(f->initialized) aros_tty_packets_stop(&f->endpoint);
 }
 void aros_pty_eof(ArosSession *s)
 {
@@ -291,21 +298,21 @@ void aros_pty_eof(ArosSession *s)
 }
 int aros_pty_dispose(ArosSession *s)
 {
-    if(!owner) { memset(s,0,sizeof *s);return 0; }
-    if(owner!=s || s->task_id) return -1;
-    if(initialized) {
-        close_local(&slave);close_local(&master);
-        if(aros_tty_packets_dispose(&endpoint)) return -1;
+    ArosPtyFrontend *f=s->pty;
+    if(!f) { memset(s,0,sizeof *s);return 0; }
+    if(s->task_id) return -1;
+    if(f->initialized) {
+        close_local(f,&f->slave);close_local(f,&f->master);
+        if(aros_tty_packets_dispose(&f->endpoint)) return -1;
     } else {
-        if(master) FreeDosObject(DOS_FILEHANDLE,master);
-        if(slave) FreeDosObject(DOS_FILEHANDLE,slave);
-        master=slave=NULL;
+        if(f->master) FreeDosObject(DOS_FILEHANDLE,f->master);
+        if(f->slave) FreeDosObject(DOS_FILEHANDLE,f->slave);
+        f->master=f->slave=NULL;
     }
-    if(local_packet) FreeDosObject(DOS_STDPKT,local_packet);
-    if(local_reply) DeleteMsgPort(local_reply);
-    if(segment) UnLoadSeg(segment);
-    local_packet=NULL;local_reply=NULL;segment=0;initialized=0;owner=NULL;
-    memset(&endpoint,0,sizeof endpoint);memset(s,0,sizeof *s);return 0;
+    if(f->local_packet) FreeDosObject(DOS_STDPKT,f->local_packet);
+    if(f->local_reply) DeleteMsgPort(f->local_reply);
+    if(f->segment) UnLoadSeg(f->segment);
+    FreeVec(f);memset(s,0,sizeof *s);return 0;
 }
 int aros_pty_start(ArosSession *s,const char *executable)
 {
@@ -313,28 +320,31 @@ int aros_pty_start(ArosSession *s,const char *executable)
     LONG error=ERROR_NO_FREE_STORE;
     unsigned columns=s->columns,rows=s->rows;
     /* A NULL executable starts an AROS Shell (--shell). */
-    if(owner || (executable && !*executable)) return -1;
-    memset(s,0,sizeof *s);owner=s;s->columns=columns?columns:80;s->rows=rows?rows:24;
+    ArosPtyFrontend *f;
+    if(s->pty || (executable && !*executable)) return -1;
+    f=AllocVec(sizeof *f,MEMF_PUBLIC|MEMF_CLEAR);
+    if(!f) { SetIoErr(ERROR_NO_FREE_STORE);return -1; }
+    memset(s,0,sizeof *s);s->pty=f;s->columns=columns?columns:80;s->rows=rows?rows:24;
     s->console=1;s->line.raw=1;s->result=-1;
-    shell_mode=!executable;
-    if(!shell_mode) {
-        segment=LoadSeg((CONST_STRPTR)executable);
-        if(!segment) { error=IoErr();goto fail; }
+    f->shell_mode=!executable;
+    if(!f->shell_mode) {
+        f->segment=LoadSeg((CONST_STRPTR)executable);
+        if(!f->segment) { error=IoErr();goto fail; }
     }
-    master=AllocDosObject(DOS_FILEHANDLE,NULL);slave=AllocDosObject(DOS_FILEHANDLE,NULL);
-    local_reply=CreateMsgPort();local_packet=AllocDosObject(DOS_STDPKT,NULL);
-    if((!shell_mode && !segment) || !master || !slave || !local_reply || !local_packet) goto fail;
-    if(aros_tty_packets_init(&endpoint,master,slave)) goto fail;
-    initialized=1;
-    endpoint.change_signal=change_signal;
-    { TtyConfig c=endpoint.service.pair.config;
+    f->master=AllocDosObject(DOS_FILEHANDLE,NULL);f->slave=AllocDosObject(DOS_FILEHANDLE,NULL);
+    f->local_reply=CreateMsgPort();f->local_packet=AllocDosObject(DOS_STDPKT,NULL);
+    if((!f->shell_mode && !f->segment) || !f->master || !f->slave || !f->local_reply || !f->local_packet) goto fail;
+    if(aros_tty_packets_init(&f->endpoint,f->master,f->slave)) goto fail;
+    f->initialized=1;
+    f->endpoint.change_signal=change_signal;f->endpoint.change_signal_context=f;
+    { TtyConfig c=f->endpoint.service.pair.config;
       c.local_flags=TTY_CANON|TTY_ECHO;c.input_flags=TTY_ICRNL;c.output_flags=TTY_OPOST|TTY_ONLCR;
-      if(tty_pair_configure(&endpoint.service.pair,&c)!=TTY_OK) goto fail; }
+      if(tty_pair_configure(&f->endpoint.service.pair,&c)!=TTY_OK) goto fail; }
     aros_pty_poll(s);
     for(i=0;i<3;++i) {
         struct FileHandle *h=AllocDosObject(DOS_FILEHANDLE,NULL);
         if(!h) goto fail;
-        if(aros_tty_packets_duplicate(&endpoint,slave->fh_Arg1,h)!=TTY_OK) {
+        if(aros_tty_packets_duplicate(&f->endpoint,f->slave->fh_Arg1,h)!=TTY_OK) {
             FreeDosObject(DOS_FILEHANDLE,h);goto fail;
         }
         /* dos Open() gives interactive handles BUF_LINE (rom/dos/open.c).
@@ -344,7 +354,7 @@ int aros_pty_start(ArosSession *s,const char *executable)
            depends on it, so a failure stops the start instead of quietly
            bringing that back. Recorded first so fail: closes it locally. */
         handles[i]=MKBADDR(h);
-        if(!i) input_handle=(TtyHandle)h->fh_Arg1;
+        if(!i) f->input_handle=(TtyHandle)h->fh_Arg1;
 #ifdef XTERM_PTY_DIAG
         {
             char which[8];
@@ -383,21 +393,21 @@ int aros_pty_start(ArosSession *s,const char *executable)
     child=CreateNewProcTags(NP_Entry,(IPTR)child_entry,NP_UserData,(IPTR)s,
         NP_Name,(IPTR)"XTerm PTY application",NP_StackSize,262144,NP_Cli,TRUE,
         NP_Input,handles[0],NP_Output,handles[1],NP_Error,handles[2],
-        NP_CloseInput,!shell_mode,NP_CloseOutput,!shell_mode,NP_CloseError,!shell_mode,
+        NP_CloseInput,!f->shell_mode,NP_CloseOutput,!f->shell_mode,NP_CloseError,!f->shell_mode,
         NP_NotifyOnDeath,TRUE,NP_WindowPtr,(IPTR)-1,
         /* without this, every Shell session left PROGDIR locked (drawer
            undeletable); a Shell needs no home directory */
-        shell_mode?NP_HomeDir:TAG_IGNORE,(IPTR)BNULL,TAG_DONE);
+        f->shell_mode?NP_HomeDir:TAG_IGNORE,(IPTR)BNULL,TAG_DONE);
     if(!child) { error=IoErr();goto fail; }
     s->task_id=GetETaskID(&child->pr_Task);
     /* Mainline CreateNewProc creates an extended task. Never unload live code
        if that invariant is violated. */
     if(!s->task_id) { for(;;) Wait(0); }
-    close_local(&slave);
+    close_local(f,&f->slave);
     Signal(&child->pr_Task,SIGBREAKF_CTRL_F);return 0;
 fail:
     for(i=0;i<3;++i) if(handles[i]) {
-        struct FileHandle *h=BADDR(handles[i]);close_local(&h);
+        struct FileHandle *h=BADDR(handles[i]);close_local(f,&h);
     }
     aros_pty_stop(s);aros_pty_dispose(s);SetIoErr(error);return -1;
 }

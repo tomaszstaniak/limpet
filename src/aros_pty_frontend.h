@@ -1,8 +1,10 @@
 #ifndef AROS_PTY_FRONTEND_H
 #define AROS_PTY_FRONTEND_H
 #include "aros_session.h"
-/* Experimental single-window adapter. All calls run on the GUI process.
-   Reuses the existing GUI queue/status contract, not its DOS line discipline. */
+/* PTY adapter for one session. All calls for a session run on the process
+   that started it (its owner); a program may run several sessions, each
+   from its own owner process. Reuses the existing GUI queue/status
+   contract, not its DOS line discipline. */
 int aros_pty_start(ArosSession *,const char *executable);
 int aros_pty_active(const ArosSession *);
 ULONG aros_pty_signals(const ArosSession *);

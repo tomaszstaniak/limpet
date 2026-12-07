@@ -16,6 +16,9 @@
  * Zero-initialize before first start. Owned mode does not support background
  * children; external mode retains explicit handles/leases without owning its
  * clients. Caller must stop all packet producers before freeing the endpoint. */
+/* aros_pty_frontend.c: the PTY of a session started with aros_pty_start. */
+typedef struct ArosPtyFrontend ArosPtyFrontend;
+
 typedef struct {
     struct MsgPort *port;
     /* pending_read is the read being served; others wait in read_wait, in
@@ -80,6 +83,7 @@ typedef struct {
 #ifdef XTERM_PROCESS_PORT_CLIENTS
     int borrowed_port; /* port is this process's pr_MsgPort; never deleted */
 #endif
+    ArosPtyFrontend *pty; /* NULL until aros_pty_start, again after aros_pty_dispose */
 } ArosSession;
 int aros_session_start(ArosSession *,const char *command);
 int aros_session_start_console(ArosSession *,const char *command);
