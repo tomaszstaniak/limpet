@@ -1134,6 +1134,22 @@ void screen_write(XTermScreen *s, const unsigned char *bytes, size_t count)
                 else if(s->cursor_row) --s->cursor_row;
                 s->wrap_pending=0;
                 s->parser=GROUND;
+            } else if(ch=='7') {
+                s->cursor_saved=1;
+                s->cursor_saved_row=s->cursor_row; s->cursor_saved_column=s->cursor_column;
+                s->cursor_saved_wrap=s->wrap_pending; s->cursor_saved_style=s->style;
+                s->parser=GROUND;
+            } else if(ch=='8') {
+                /* Without a saved cursor: home, as VT terminals do. The
+                   window may have shrunk since the save. */
+                if(s->cursor_saved) {
+                    s->cursor_row=s->cursor_saved_row<s->rows?s->cursor_saved_row:s->rows-1;
+                    s->cursor_column=s->cursor_saved_column<s->columns?s->cursor_saved_column:s->columns-1;
+                    s->wrap_pending=s->cursor_saved_wrap; s->style=s->cursor_saved_style;
+                } else {
+                    s->cursor_row=s->cursor_column=s->wrap_pending=0;
+                }
+                s->parser=GROUND;
             } else {
                 s->parser = ch == ']' ? OSC : GROUND;
                 s->osc_phase=s->osc_length=s->osc_invalid=s->osc_params=0;

@@ -62,6 +62,9 @@ typedef struct XTermScreen {
     unsigned saved_scroll_top, saved_scroll_bottom;
     unsigned saved_history_count, saved_history_head, saved_view_offset;
     XTermCell saved_style;
+    /* ESC 7 / ESC 8 (DECSC, DECRC): the cursor and style a program saved. */
+    unsigned cursor_saved, cursor_saved_row, cursor_saved_column, cursor_saved_wrap;
+    XTermCell cursor_saved_style;
     unsigned csi_private, csi_gt, param_started;
     unsigned csi_intermediate;
     /* The sequence began with the 8-bit CSI (0x9B), as Amiga programs write

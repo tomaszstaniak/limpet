@@ -228,6 +228,28 @@ static void reverse_index(void)
     assert(s.cursor_row == 2 && s.cursor_column == 1);
     row(1, "    "); row(2, "BBBB"); row(3, "CCCC");
 }
+/* ESC 7 saves the cursor and ESC 8 returns to it, as progress displays that
+ * draw above the current line need. */
+static void save_restore_cursor(void)
+{
+    init(4, 10);
+    write_text("\033[3;5H\0337\033[1;1Htop\0338X");
+    assert(s.cursor_row == 2 && s.cursor_column == 5);
+    row(0, "top       "); row(2, "    X     ");
+    /* the saved place stays valid for a second return */
+    write_text("\033[4;1H\0338Y");
+    row(2, "    Y     ");
+    /* nothing saved: home */
+    init(4, 10);
+    write_text("\033[3;5H\0338Z");
+    row(0, "Z         ");
+    /* saved beyond a smaller screen: clamped */
+    init(4, 10);
+    write_text("\033[4;10H\0337");
+    assert(screen_resize(&s, 2, 6) == 0);
+    write_text("\0338");
+    assert(s.cursor_row < 2 && s.cursor_column < 6);
+}
 /* Row r of history + screen, as screen_line_cell sees it. */
 static void line(unsigned r, const char *text)
 {
@@ -350,6 +372,7 @@ int main(void)
     scrolling_region();
     explicit_region_scroll();
     reverse_index();
+    save_restore_cursor();
     insert_lines();
     delete_lines();
     resize_keeps_cursor_row();
