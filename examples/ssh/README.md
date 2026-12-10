@@ -14,7 +14,7 @@ Limpet comes with four SSH programs for mainline AROS (x86_64 and Raspberry Pi) 
 
     ssh [-v] [-i keyfile] [-p port] [-l user] [user@]host [command]
 
-- `ssh user@host` opens a remote shell in the Limpet window. The remote side gets the window's size and follows resizes; Ctrl-C and Ctrl-D go to the remote program. Leave with `exit`; the remote shell's return code comes back to the AROS Shell.
+- `ssh user@host` opens a remote shell in the Limpet window. The remote side gets the window's size and follows resizes; Ctrl-C and Ctrl-D go to the remote program. Leave with `exit`; the remote shell's return code comes back to the AROS Shell. On another AROS computer running `sshd` the remote shell is an AROS Shell, which has no `exit`: leave it with `EndShell`.
 - `ssh user@host "command"` runs one command. Its output can be redirected (`ssh >file ...`); local input is not sent to it.
 - Without a user name (`-l`, `user@`, a `User` line in `config`, or the `USER` variable) `ssh` asks for one.
 - `-v` prints libssh's log; repeat it for more detail.
@@ -25,17 +25,23 @@ Limpet comes with four SSH programs for mainline AROS (x86_64 and Raspberry Pi) 
 
 Copies files between AROS and one server, through the server's SFTP service.
 
+AROS nightly builds since 2026-12-10 have another program named `scp` in `C:`: the server end that `sshd` runs when someone copies files to this computer. A plain `scp` in the Shell starts that one, so call Limpet's client with its path:
+
+    SYS:Utilities/Limpet/scp notes.txt user@host:
+
     scp notes.txt user@host:                 into the home directory there
     scp #?.txt user@host:documents           several files into a directory
     scp user@host:/etc/motd RAM:             from the server
     scp -r Work:project user@host:backup     a drawer with its contents
     scp -r user@host:project Work:           a directory with its contents
+    scp notes.txt root@arosbox:/RAM/         to another AROS computer running sshd
 
 - The server side is written `[user@]host:path`. A path without a leading `/` starts in your home directory there.
 - AROS paths have a colon as well. The text before the first colon is taken as a server unless it is a volume, device or assign on this computer; with `user@` in front it is always a server.
 - Local sources may be AmigaDOS patterns. Patterns on the server side are not expanded: name the files or copy the directory.
 - `-r` copies drawers and directories. Copying into an existing directory puts the source inside it; otherwise the target gets the source's contents.
 - Use `""` as the target for the current drawer.
+- On an AROS server, paths are written the Unix way: `/RAM/x` is `RAM:x`. Its `sshd` serves one connection at a time, so end a remote shell open on it before copying.
 - In a Limpet window a large file shows its percentage; each finished file gets one line. `-q` prints errors only. Ctrl-C stops the copy.
 - A file arrives under a temporary name (`scp-....part` on AROS, `.<name>.scp-part` on the server) and replaces the target only when it is complete. A copy that is stopped or fails leaves the file that was there before as it was. If the computer or the connection stops in the middle, the temporary file can remain. `scp` names one it could not remove from the server; delete it, or upload the file again, which writes over it.
 - Two server names that would be one name on AROS (`a:b.txt` and `a_b.txt`, or `Foo` and `foo`) are not written over each other: the first is copied, the second is reported and the return code is 10. Copy the second by itself with another target name. The same holds for two sources with one name.
