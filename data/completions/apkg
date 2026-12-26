@@ -1,5 +1,5 @@
 # apkg, the package manager: its commands and options, as apkg --help has them.
-first search show install list update outdated recent upgrade rollback remove verify info requires sources download extract discover doctor run open place import self-update
+first search show install list update outdated recent upgrade rollback remove verify info requires sources download extract discover doctor run open place cache import self-update
 #: search Search available packages
 #: show Show package details and requirements
 #: install Install a package
@@ -13,15 +13,16 @@ first search show install list update outdated recent upgrade rollback remove ve
 #: verify Check installed files for changes
 #: info Show the installed package record
 #: requires Check what a package needs, on this system
-#: sources List the software sources; turn one on or off
+#: sources List, enable or disable software sources
 #: download Save an archive of AROS Archives in the current drawer
-#: extract Unpack an archive of AROS Archives into a new drawer
-#: discover Ask a project index you chose for similar projects
+#: extract Extract an archive of AROS Archives into a new drawer
+#: discover Search a project index for similar projects
 #: doctor Report installation and recovery problems
 #: run Start an installed application
 #: open Open an installed package's drawer on the desktop
-#: place Show or choose where applications are installed
-#: import Take over the applications arospkg 0.8 installed
+#: place Show or change install locations
+#: cache Show or clear the saved archives
+#: import Import the applications of arospkg 0.8
 #: self-update Update apkg and its PkgManager
 option --root <dir>
 #: Package directory (default: SYS:Packages)
@@ -48,9 +49,9 @@ option --version
 #: Show version and build information
 in install
 option --to <dir>
-#: Put it in this drawer, for example Work:Programs
+#: Install into this drawer, for example Work:Programs
 option --remember
-#: With --to: there again whenever it is installed
+#: With --to: use this drawer for later installations too
 option --testing
 #: Accept a Testing release
 option --experimental
@@ -73,23 +74,23 @@ option --maturity stable testing experimental unknown
 #: Only releases of this level
 in sources
 first enable disable
-#: enable Use a source, for example "AROS Archives"
-#: disable Stop using it; what is installed stays
+#: enable Use a source
+#: disable Stop using it; installed applications stay
 in download
 option --to <dir>
 #: Save it in this drawer
 in extract
 option --to <dir>
-#: Unpack it in this drawer
+#: Extract it into this drawer
 in place
 option --category <value>
 #: The drawer is for the applications of a category
 option --default
 #: The drawer is for all applications without a rule
 option --forget
-#: Take the rule back
+#: Remove the rule
 option --leave <dir>
-#: Stop using a place; nothing in it is touched
+#: Remove a location from the list; its files stay
 in recent
 option --limit <value>
 #: At most this many (default 10; 0 = all)
@@ -105,7 +106,7 @@ option --since-last-update
 #: What the last apkg update brought
 in import
 option --later
-#: Leave them to arospkg 0.8 until you import them
+#: Keep arospkg 0.8 in charge until you import them
 in self-update
 option --drawer <dir>
 #: Update this apkg with the installation in the drawer
@@ -118,3 +119,8 @@ option --repair
 in discover
 option --service <value>
 #: The index to ask (default: APKG_DISCOVER)
+in cache
+option --clear
+#: Remove all saved archives
+option --limit <value>
+#: The most MiB to keep; 0 keeps none

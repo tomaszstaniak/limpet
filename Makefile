@@ -734,6 +734,7 @@ test: $(HOST_TEST) build/test_replay build/test_graphemes build/test_input_echo 
 	./build/test_console_input
 	./build/test_line_editor
 	./build/test_completion
+	python3 tools/completions/make-defs.py --check
 	./build/test_completion_args
 	./build/test_completion_learn
 	./build/test_file_drop

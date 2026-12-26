@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Writes src/completion_defs.c from the definition files in data/completions.
 
-    python3 tools/completions/make-defs.py
+    python3 tools/completions/make-defs.py [--check]
 
+--check writes nothing and fails when that file is not up to date.
 One file per command, named as the command; the format is in
 src/completion_args.h. Comment lines are left out of the program; description lines (#:) stay."""
 import pathlib
+import sys
 
 root = pathlib.Path(__file__).resolve().parents[2]
 names = sorted((p for p in (root / "data/completions").iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix != ".md"),
@@ -31,5 +33,10 @@ out += ['};', '',
         '    }', '    return NULL;', '}', '',
         'const char *completion_definition_name(unsigned n)', '{',
         '    return n < sizeof definitions / sizeof definitions[0] ? definitions[n].name : NULL;', '}', '']
-(root / "src/completion_defs.c").write_text("\n".join(out))
+made = root / "src/completion_defs.c"
+if "--check" in sys.argv[1:]:
+    if made.read_text() != "\n".join(out):
+        raise SystemExit("src/completion_defs.c is not made from data/completions as it is now: run tools/completions/make-defs.py")
+else:
+    made.write_text("\n".join(out))
 print("%d definitions" % len(names))
