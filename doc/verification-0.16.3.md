@@ -19,11 +19,11 @@ used QEMU.
 
 ## The list
 
-The release archives, unpacked into `RAM:`, in a Limpet Shell. apkg 1.1.0
-was installed for the options.
+The programs of the release archives, copied to `RAM:`, in a Limpet Shell.
+Each program has the version string `Limpet 0.16.3 (27.12.2026)`; the
+command `Version` shows it as 0.16.
 
 | Step | AROS One 1.3 (ABIv11) | mainline x86_64 | Raspberry Pi |
 | --- | --- | --- | --- |
-| `Version` gives 0.16.3 | pass | pass | not run |
-| `apkg `, TAB: 24 commands with their descriptions | pass | pass | not run |
-| `apkg install --`, TAB, TAB: 16 options, the second is selected | pass | pass | not run |
+| `apkg `, TAB: 24 commands with their descriptions | pass | pass | pass |
+| `apkg install --`, TAB, TAB: 16 options, the second is selected | pass | pass | pass |
