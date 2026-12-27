@@ -34,6 +34,13 @@ This build has the same features as Limpet @VERSION@ for ABIv11; the
 changes of each version are listed in doc/changes.md in the source
 (https://github.com/tomaszstaniak/limpet).
 
+New in 0.16.3
+-------------
+
+TAB completes the commands and options of apkg 1.1, with a description of
+each. With an earlier apkg the list also shows commands that apkg does not
+have yet.
+
 New in 0.16.2
 -------------
 

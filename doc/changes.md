@@ -3,6 +3,14 @@
 Changes of the terminal. The SDK has its own list in
 [sdk/CHANGES.md](../sdk/CHANGES.md).
 
+## 0.16.3 (2026-12-27)
+
+- **TAB completion for apkg 1.1.** The commands and options of apkg 1.1
+  complete with a description: `import`, `sources`, `download`, `extract`,
+  `discover`, `requires` and `place`, `--to` with `install`, `download` and
+  `extract`, and the Testing and Experimental options. With an earlier apkg
+  the list also shows commands that apkg does not have yet.
+
 ## 0.16.2 (2026-12-02)
 
 Fixed:
